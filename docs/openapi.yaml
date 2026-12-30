@@ -1,0 +1,1886 @@
+openapi: 3.1.0
+info:
+  title: Nexora API
+  version: 1.0.0
+  description: |
+    Task assignment module: tasks, assignments, categories, attachments,
+    comments, activity and role + ownership permissions.
+
+    All routes except `POST /auth/login`, `POST /auth/register`,
+    `POST /auth/forgot-password`, `POST /auth/reset-password`,
+    `POST /auth/accept-invite`, `GET /invitations/verify` and `GET /health`
+    require a bearer JWT. Task-scoped authorization is evaluated server-side on
+    every request; the `permissions` object on a task detail is advisory UI
+    state only.
+  contact:
+    name: Nexora
+servers:
+  - url: http://localhost:3000/api
+    description: Local development
+security:
+  - bearerAuth: []
+tags:
+  - name: health
+  - name: auth
+  - name: users
+  - name: departments
+  - name: projects
+  - name: categories
+  - name: tasks
+  - name: attachments
+  - name: invitations
+
+paths:
+  /notifications/stream:
+    get:
+      tags: [notifications]
+      summary: Stream authenticated notification and task chat updates
+      operationId: streamUpdates
+      parameters:
+        - name: taskId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Refresh signals with periodic heartbeats
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /health:
+    get:
+      tags: [health]
+      summary: Liveness check
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: Service is up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in and receive a JWT
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/forgot-password:
+    post:
+      tags: [auth]
+      operationId: forgotPassword
+      summary: Request a one-time code by email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202': { description: Request accepted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { description: Email transport unavailable }
+
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with a one-time code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, newPassword]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+                newPassword: { type: string, minLength: 8, maxLength: 72, writeOnly: true }
+      responses:
+        '200': { description: Password reset and existing access tokens revoked }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Self-register as an employee
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created and authenticated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /auth/accept-invite:
+    post:
+      tags: [auth, invitations]
+      summary: Accept an email invitation and receive a JWT
+      operationId: acceptInvitation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptInvitationRequest' }
+      responses:
+        '201':
+          description: Account created and authenticated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Current user with department and managed departments
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /invitations:
+    get:
+      tags: [invitations]
+      summary: List invitations visible to the caller
+      operationId: listInvitations
+      responses:
+        '200':
+          description: Admins see all; managers see invitations they sent
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Invitation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [invitations]
+      summary: Invite a person by email
+      operationId: createInvitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvitationCreate' }
+      responses:
+        '201':
+          description: Invitation created (emailed when SMTP is configured)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedInvitation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /invitations/verify:
+    get:
+      tags: [invitations]
+      summary: Validate an invitation token
+      operationId: verifyInvitation
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Valid invitation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitationPreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /invitations/{id}/resend:
+    post:
+      tags: [invitations]
+      summary: Rotate the token and resend the invitation
+      operationId: resendInvitation
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200':
+          description: New link generated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedInvitation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /invitations/{id}:
+    delete:
+      tags: [invitations]
+      summary: Revoke a pending invitation
+      operationId: revokeInvitation
+      parameters:
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200':
+          description: Invitation revoked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users:
+    get:
+      tags: [users]
+      summary: List users
+      operationId: listUsers
+      parameters:
+        - name: q
+          in: query
+          description: Search name, email or job title
+          schema: { type: string }
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
+        - name: departmentId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/UserWithDepartment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [users]
+      summary: Create a user (admin only)
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserCreate' }
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserWithDepartment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/me:
+    get:
+      tags: [users]
+      summary: Current user
+      operationId: getMyUser
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserWithDepartment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [users]
+      summary: Get a user
+      operationId: getUser
+      responses:
+        '200':
+          description: User
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserWithDepartment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [users]
+      summary: Update a profile (admin, or self)
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserWithDepartment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [users]
+      summary: Deactivate a user (admin only)
+      operationId: deactivateUser
+      responses:
+        '200':
+          description: User deactivated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserWithDepartment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /departments:
+    get:
+      tags: [departments]
+      summary: List departments
+      operationId: listDepartments
+      responses:
+        '200':
+          description: Departments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Department' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [departments]
+      summary: Create a department (admin or manager)
+      operationId: createDepartment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentCreate' }
+      responses:
+        '201':
+          description: Department created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Department' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /departments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [departments]
+      summary: Get a department with members
+      operationId: getDepartment
+      responses:
+        '200':
+          description: Department
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepartmentDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [departments]
+      summary: Update a department (admin or its manager)
+      operationId: updateDepartment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentUpdate' }
+      responses:
+        '200':
+          description: Updated department
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Department' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [departments]
+      summary: Delete a department (admin only)
+      operationId: deleteDepartment
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects:
+    get:
+      tags: [projects]
+      summary: List projects visible to the caller
+      operationId: listProjects
+      parameters:
+        - name: departmentId
+          in: query
+          description: Filter to one department
+          schema: { type: string, format: uuid }
+        - name: search
+          in: query
+          description: Case-insensitive name/description search
+          schema: { type: string }
+      responses:
+        '200':
+          description: Projects
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Project' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [projects]
+      summary: Create a project in a department (admin or manager)
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectCreate' }
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /projects/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [projects]
+      summary: Get a project
+      operationId: getProject
+      responses:
+        '200':
+          description: Project
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [projects]
+      summary: Update a project (admin or manager of its department)
+      operationId: updateProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectUpdate' }
+      responses:
+        '200':
+          description: Updated project
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [projects]
+      summary: Delete a project (admin or manager of its department)
+      description: Tasks keep existing and are detached from the deleted project.
+      operationId: deleteProject
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /categories:
+    get:
+      tags: [categories]
+      summary: List categories
+      operationId: listCategories
+      responses:
+        '200':
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [categories]
+      summary: Create a category (admin or manager)
+      operationId: createCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryCreate' }
+      responses:
+        '201':
+          description: Category created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /categories/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [categories]
+      summary: Get a category
+      operationId: getCategory
+      responses:
+        '200':
+          description: Category
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [categories]
+      summary: Update a category
+      operationId: updateCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CategoryUpdate' }
+      responses:
+        '200':
+          description: Updated category
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Category' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [categories]
+      summary: Delete a category
+      operationId: deleteCategory
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks:
+    get:
+      tags: [tasks]
+      summary: List tasks visible to the caller
+      operationId: listTasks
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: search
+          in: query
+          description: Case-insensitive title/description search
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/TaskStatus' }
+        - name: priority
+          in: query
+          schema: { $ref: '#/components/schemas/TaskPriority' }
+        - name: categoryId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: departmentId
+          in: query
+          description: Owning department
+          schema: { type: string, format: uuid }
+        - name: projectId
+          in: query
+          description: Project the task belongs to
+          schema: { type: string, format: uuid }
+        - name: assigneeId
+          in: query
+          description: Direct user assignment
+          schema: { type: string, format: uuid }
+        - name: createdById
+          in: query
+          schema: { type: string, format: uuid }
+        - name: overdue
+          in: query
+          schema: { type: boolean }
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [all, assigned, created, department, review]
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, dueDate, priority, status, title, updatedAt]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: Paginated tasks
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [tasks]
+      summary: Create a task (admin or manager)
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskCreate' }
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tasks/stats:
+    get:
+      tags: [tasks]
+      summary: Dashboard counts for the caller
+      operationId: getTaskStats
+      responses:
+        '200':
+          description: Scoped statistics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskStats' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /tasks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      tags: [tasks]
+      summary: Get a task with permissions, comments, files and activity
+      operationId: getTask
+      responses:
+        '200':
+          description: Task detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [tasks]
+      summary: Update a task (assignees may only be changed with assign capability)
+      operationId: updateTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskUpdate' }
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [tasks]
+      summary: Soft-delete a task
+      operationId: deleteTask
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    patch:
+      tags: [tasks]
+      summary: Change status (editors and assignees)
+      operationId: changeTaskStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskStatusUpdate' }
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/assignments:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      tags: [tasks]
+      summary: Add or replace assignments (assign capability)
+      operationId: assignTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskAssign' }
+      responses:
+        '201':
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/assignments/{assignmentId}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/AssignmentId'
+    delete:
+      tags: [tasks]
+      summary: Remove one assignment (assign capability)
+      operationId: removeAssignment
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/edit-grants:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      tags: [tasks]
+      summary: Grant edit access to a user (assign capability)
+      operationId: addEditGrant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditGrantCreate' }
+      responses:
+        '201':
+          description: Current edit grants
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EditGrant' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/edit-grants/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+      - $ref: '#/components/parameters/GrantUserId'
+    delete:
+      tags: [tasks]
+      summary: Revoke edit access (assign capability)
+      operationId: removeEditGrant
+      responses:
+        '200':
+          description: Revoked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      tags: [tasks]
+      summary: List comments (view capability)
+      operationId: listComments
+      responses:
+        '200':
+          description: Comments, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Comment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [tasks]
+      summary: Add a comment (view capability)
+      operationId: addComment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommentCreate' }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                body: { type: string, maxLength: 4000 }
+                replyToId: { type: string, format: uuid }
+                file: { type: string, format: binary, description: One non-empty file up to 10 MiB }
+      responses:
+        '201':
+          description: Comment created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Comment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+        '413': { description: File exceeds 10 MiB }
+
+  /tasks/{id}/comments/{commentId}/file:
+    get:
+      tags: [tasks]
+      summary: Download a task chat file
+      operationId: downloadChatFile
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - name: commentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: File bytes
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+            image/*:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/activity:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      tags: [tasks]
+      summary: List activity, newest first (view capability)
+      operationId: listActivity
+      responses:
+        '200':
+          description: Activity entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ActivityLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tasks/{id}/attachments:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      tags: [attachments]
+      summary: List attachments (view capability)
+      operationId: listAttachments
+      responses:
+        '200':
+          description: Attachments, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Attachment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [attachments]
+      summary: Upload an attachment (edit capability)
+      operationId: uploadAttachment
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: File to store. Limited by MAX_FILE_SIZE_MB (default 10).
+      responses:
+        '201':
+          description: Attachment created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attachment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+
+  /attachments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AttachmentId'
+    delete:
+      tags: [attachments]
+      summary: Delete an attachment
+      description: |
+        Requires edit capability, and the caller must be the uploader, the task
+        creator, an admin, or a manager.
+      operationId: deleteAttachment
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuccessResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GrantUserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TaskId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AssignmentId:
+      name: assignmentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AttachmentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InvitationId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  responses:
+    BadRequest:
+      description: Validation failure or invalid relationship
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthorized:
+      description: Missing, invalid or expired token, or bad credentials
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: Authenticated but not allowed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Resource not found or soft-deleted
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Conflict:
+      description: Conflicting resource, e.g. duplicate email
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    PayloadTooLarge:
+      description: Upload exceeds the configured size limit
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [statusCode, message]
+      properties:
+        statusCode:
+          type: integer
+          example: 403
+        message:
+          oneOf:
+            - type: string
+            - type: array
+              items: { type: string }
+          example: You do not have permission to edit this task
+        error:
+          type: string
+          example: Forbidden
+
+    SuccessResponse:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          const: true
+
+    HealthResponse:
+      type: object
+      required: [status, service, timestamp, uptime]
+      properties:
+        status: { type: string, const: ok }
+        service: { type: string, example: taskflow-api }
+        timestamp: { type: string, format: date-time }
+        uptime: { type: number, example: 123.45 }
+
+    Role:
+      type: string
+      enum: [ADMIN, MANAGER, EMPLOYEE]
+
+    TaskPriority:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, URGENT]
+
+    TaskStatus:
+      type: string
+      enum: [TODO, IN_PROGRESS, IN_REVIEW, BLOCKED, COMPLETED, CANCELLED]
+
+    AssignmentType:
+      type: string
+      enum: [USER, DEPARTMENT]
+
+    ActivityAction:
+      type: string
+      enum:
+        - CREATED
+        - UPDATED
+        - STATUS_CHANGED
+        - ASSIGNED
+        - UNASSIGNED
+        - COMMENTED
+        - ATTACHMENT_ADDED
+        - ATTACHMENT_REMOVED
+        - DELETED
+        - EDIT_GRANTED
+        - EDIT_REVOKED
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: manager@taskflow.dev
+        password:
+          type: string
+          minLength: 6
+          example: Password123!
+
+    RegisterRequest:
+      type: object
+      required: [fullName, email, password]
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          example: Jane Doe
+        email:
+          type: string
+          format: email
+          example: jane@taskflow.dev
+        password:
+          type: string
+          minLength: 8
+          example: Password123!
+
+
+    SafeUser:
+      type: object
+      required:
+        - id
+        - email
+        - fullName
+        - role
+        - isActive
+        - departmentId
+        - createdAt
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        fullName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        jobTitle: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'] }
+        isActive: { type: boolean }
+        departmentId: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+
+    DepartmentBrief:
+      type: object
+      required: [id, name, code]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+
+    ManagerBrief:
+      type: object
+      required: [id, fullName, email, role]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+
+    MemberBrief:
+      type: object
+      required: [id, fullName, email, role]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        jobTitle: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'] }
+
+    UserWithDepartment:
+      allOf:
+        - $ref: '#/components/schemas/SafeUser'
+        - type: object
+          properties:
+            department:
+              oneOf:
+                - $ref: '#/components/schemas/DepartmentBrief'
+                - type: 'null'
+
+    AuthUser:
+      allOf:
+        - $ref: '#/components/schemas/UserWithDepartment'
+        - type: object
+          properties:
+            managedDepartments:
+              type: array
+              items: { $ref: '#/components/schemas/DepartmentBrief' }
+
+    AuthResponse:
+      type: object
+      required: [accessToken, user]
+      properties:
+        accessToken: { type: string }
+        user: { $ref: '#/components/schemas/AuthUser' }
+
+    InvitationStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, REVOKED, EXPIRED]
+
+    InvitationCreate:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: new.hire@taskflow.dev
+        role:
+          allOf:
+            - $ref: '#/components/schemas/Role'
+          default: EMPLOYEE
+          description: Managers may only invite employees.
+        departmentId:
+          type: string
+          format: uuid
+          description: Managers can only use departments they manage.
+
+    Invitation:
+      type: object
+      required:
+        - id
+        - email
+        - role
+        - status
+        - invitedBy
+        - expiresAt
+        - createdAt
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        status: { $ref: '#/components/schemas/InvitationStatus' }
+        department:
+          oneOf:
+            - $ref: '#/components/schemas/DepartmentBrief'
+            - type: 'null'
+        invitedBy: { $ref: '#/components/schemas/ManagerBrief' }
+        expiresAt: { type: string, format: date-time }
+        acceptedAt: { type: [string, 'null'], format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    CreatedInvitation:
+      allOf:
+        - $ref: '#/components/schemas/Invitation'
+        - type: object
+          required: [inviteUrl, emailDelivered]
+          properties:
+            inviteUrl: { type: string, format: uri }
+            emailDelivered: { type: boolean }
+            emailMode:
+              type: string
+              enum: [smtp, console]
+
+    InvitationPreview:
+      type: object
+      required: [email, role, invitedByName, expiresAt, status]
+      properties:
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        department:
+          oneOf:
+            - $ref: '#/components/schemas/DepartmentBrief'
+            - type: 'null'
+        invitedByName: { type: string }
+        expiresAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/InvitationStatus' }
+
+    AcceptInvitationRequest:
+      type: object
+      required: [token, fullName, password]
+      properties:
+        token: { type: string, minLength: 16 }
+        fullName: { type: string, minLength: 2 }
+        password: { type: string, minLength: 8 }
+
+    UserCreate:
+      type: object
+      required: [email, password, fullName]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        fullName: { type: string, minLength: 2 }
+        role:
+          allOf:
+            - $ref: '#/components/schemas/Role'
+          default: EMPLOYEE
+        departmentId: { type: string, format: uuid }
+        jobTitle: { type: string }
+
+    UserUpdate:
+      type: object
+      properties:
+        fullName: { type: string, minLength: 2 }
+        jobTitle: { type: string }
+        avatarUrl: { type: string }
+        departmentId: { type: [string, 'null'], format: uuid }
+        role: { $ref: '#/components/schemas/Role' }
+        isActive: { type: boolean }
+        password: { type: string, minLength: 8 }
+
+    Department:
+      type: object
+      required: [id, name, code, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+        description: { type: [string, 'null'] }
+        managerId: { type: [string, 'null'], format: uuid }
+        manager:
+          oneOf:
+            - $ref: '#/components/schemas/ManagerBrief'
+            - type: 'null'
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        _count:
+          type: object
+          properties:
+            members: { type: integer }
+            tasks: { type: integer }
+            projects: { type: integer }
+
+    DepartmentDetail:
+      allOf:
+        - $ref: '#/components/schemas/Department'
+        - type: object
+          properties:
+            members:
+              type: array
+              items: { $ref: '#/components/schemas/MemberBrief' }
+
+    DepartmentCreate:
+      type: object
+      required: [name, code]
+      properties:
+        name: { type: string, minLength: 2 }
+        code: { type: string, minLength: 2 }
+        description: { type: string }
+        managerId: { type: string, format: uuid }
+
+    DepartmentUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2 }
+        code: { type: string, minLength: 2 }
+        description: { type: string }
+        managerId: { type: [string, 'null'], format: uuid }
+
+    ProjectBrief:
+      type: object
+      required: [id, name, departmentId]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        departmentId: { type: string, format: uuid }
+
+    Project:
+      type: object
+      required:
+        - id
+        - name
+        - departmentId
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        departmentId: { type: string, format: uuid }
+        managerId: { type: [string, 'null'], format: uuid }
+        startDate: { type: [string, 'null'], format: date-time }
+        dueDate: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        department: { $ref: '#/components/schemas/DepartmentBrief' }
+        manager:
+          oneOf:
+            - $ref: '#/components/schemas/SafeUser'
+            - type: 'null'
+        _count:
+          type: object
+          properties:
+            tasks: { type: integer }
+
+    ProjectCreate:
+      type: object
+      required: [name, departmentId]
+      properties:
+        name: { type: string, minLength: 2 }
+        description: { type: string }
+        departmentId: { type: string, format: uuid }
+        managerId: { type: [string, 'null'], format: uuid }
+        startDate: { type: [string, 'null'], format: date-time }
+        dueDate: { type: [string, 'null'], format: date-time }
+
+    ProjectUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2 }
+        description: { type: string }
+        departmentId: { type: string, format: uuid }
+        managerId: { type: [string, 'null'], format: uuid }
+        startDate: { type: [string, 'null'], format: date-time }
+        dueDate: { type: [string, 'null'], format: date-time }
+
+    CategoryBrief:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        description: { type: [string, 'null'] }
+        createdById: { type: [string, 'null'], format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Category:
+      allOf:
+        - $ref: '#/components/schemas/CategoryBrief'
+        - type: object
+          properties:
+            _count:
+              type: object
+              properties:
+                tasks: { type: integer }
+
+    CategoryCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2 }
+        color:
+          type: string
+          pattern: '^#[0-9a-fA-F]{6}$'
+          default: '#6366f1'
+        description: { type: string }
+
+    CategoryUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2 }
+        color:
+          type: string
+          pattern: '^#[0-9a-fA-F]{6}$'
+        description: { type: string }
+
+    TaskBase:
+      type: object
+      required:
+        - id
+        - title
+        - priority
+        - status
+        - createdById
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        startDate: { type: [string, 'null'], format: date-time }
+        dueDate: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        categoryId: { type: [string, 'null'], format: uuid }
+        departmentId: { type: [string, 'null'], format: uuid }
+        projectId: { type: [string, 'null'], format: uuid }
+        createdById: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        deletedAt: { type: [string, 'null'], format: date-time }
+        category:
+          oneOf:
+            - $ref: '#/components/schemas/CategoryBrief'
+            - type: 'null'
+        department:
+          oneOf:
+            - $ref: '#/components/schemas/DepartmentBrief'
+            - type: 'null'
+        project:
+          oneOf:
+            - $ref: '#/components/schemas/ProjectBrief'
+            - type: 'null'
+        createdBy: { $ref: '#/components/schemas/SafeUser' }
+        _count:
+          type: object
+          properties:
+            comments: { type: integer }
+            attachments: { type: integer }
+
+    TaskAssignment:
+      type: object
+      required: [id, taskId, type, isPrimary, assignedById, assignedAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/AssignmentType' }
+        userId: { type: [string, 'null'], format: uuid }
+        departmentId: { type: [string, 'null'], format: uuid }
+        isPrimary: { type: boolean }
+        assignedById: { type: string, format: uuid }
+        assignedAt: { type: string, format: date-time }
+        user:
+          oneOf:
+            - $ref: '#/components/schemas/SafeUser'
+            - type: 'null'
+        department:
+          oneOf:
+            - $ref: '#/components/schemas/DepartmentBrief'
+            - type: 'null'
+
+    TaskAssignmentDetail:
+      allOf:
+        - $ref: '#/components/schemas/TaskAssignment'
+        - type: object
+          properties:
+            assignedBy: { $ref: '#/components/schemas/SafeUser' }
+
+    TaskSummary:
+      allOf:
+        - $ref: '#/components/schemas/TaskBase'
+        - type: object
+          properties:
+            assignments:
+              type: array
+              items: { $ref: '#/components/schemas/TaskAssignment' }
+            permissions: { $ref: '#/components/schemas/Permissions' }
+
+    EditGrant:
+      type: object
+      required: [id, taskId, userId, grantedById, grantedAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        grantedById: { type: string, format: uuid }
+        grantedAt: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/SafeUser' }
+        grantedBy: { $ref: '#/components/schemas/SafeUser' }
+
+    Attachment:
+      type: object
+      required:
+        - id
+        - taskId
+        - fileName
+        - storedName
+        - fileUrl
+        - fileSize
+        - mimeType
+        - uploadedById
+        - createdAt
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        fileName: { type: string }
+        storedName: { type: string }
+        fileUrl: { type: string, example: /uploads/1796447525657-...-spec.pdf }
+        fileSize: { type: integer }
+        mimeType: { type: string }
+        uploadedById: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        uploadedBy: { $ref: '#/components/schemas/SafeUser' }
+
+    Comment:
+      type: object
+      required: [id, taskId, authorId, body, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        authorId: { type: string, format: uuid }
+        replyToId: { type: [string, 'null'], format: uuid }
+        file:
+          type: [object, 'null']
+          properties:
+            fileName: { type: string }
+            fileSize: { type: integer }
+            mimeType: { type: string }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/SafeUser' }
+
+    ActivityLog:
+      type: object
+      required: [id, taskId, actorId, action, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        actorId: { type: string, format: uuid }
+        action: { $ref: '#/components/schemas/ActivityAction' }
+        metadata:
+          type: [object, 'null']
+          additionalProperties: true
+        createdAt: { type: string, format: date-time }
+        actor: { $ref: '#/components/schemas/SafeUser' }
+
+    Permissions:
+      type: object
+      required:
+        - canEdit
+        - canDelete
+        - canAssign
+        - canManageGrants
+        - canChangeStatus
+        - isAssignee
+      properties:
+        canEdit: { type: boolean }
+        canDelete: { type: boolean }
+        canAssign: { type: boolean }
+        canManageGrants: { type: boolean }
+        canChangeStatus: { type: boolean }
+        allowedStatuses:
+          type: array
+          items: { $ref: '#/components/schemas/TaskStatus' }
+        isAssignee: { type: boolean }
+
+    TaskDetail:
+      allOf:
+        - $ref: '#/components/schemas/TaskBase'
+        - type: object
+          properties:
+            assignments:
+              type: array
+              items: { $ref: '#/components/schemas/TaskAssignmentDetail' }
+            editGrants:
+              type: array
+              items: { $ref: '#/components/schemas/EditGrant' }
+            attachments:
+              type: array
+              items: { $ref: '#/components/schemas/Attachment' }
+            comments:
+              type: array
+              items: { $ref: '#/components/schemas/Comment' }
+            activityLogs:
+              type: array
+              items: { $ref: '#/components/schemas/ActivityLog' }
+            permissions: { $ref: '#/components/schemas/Permissions' }
+
+    TaskCreate:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 3 }
+        description: { type: string }
+        priority:
+          allOf:
+            - $ref: '#/components/schemas/TaskPriority'
+          default: MEDIUM
+        status:
+          allOf:
+            - $ref: '#/components/schemas/TaskStatus'
+          default: TODO
+        categoryId: { type: [string, 'null'], format: uuid }
+        departmentId:
+          type: [string, 'null']
+          format: uuid
+          description: Owning department
+        projectId:
+          type: [string, 'null']
+          format: uuid
+          description: Project the task belongs to; owning department follows it
+        startDate: { type: [string, 'null'], format: date-time }
+        dueDate: { type: [string, 'null'], format: date-time }
+        assigneeIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        departmentIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        primaryAssigneeId:
+          type: [string, 'null']
+          format: uuid
+          description: Must be one of assigneeIds
+
+    TaskUpdate:
+      type: object
+      properties:
+        title: { type: string, minLength: 3 }
+        description: { type: string }
+        priority: { $ref: '#/components/schemas/TaskPriority' }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        categoryId: { type: [string, 'null'], format: uuid }
+        departmentId:
+          type: [string, 'null']
+          format: uuid
+          description: Owning department; requires assign capability
+        projectId:
+          type: [string, 'null']
+          format: uuid
+          description: Project the task belongs to; owning department follows it
+        startDate: { type: [string, 'null'], format: date-time }
+        dueDate: { type: [string, 'null'], format: date-time }
+        assigneeIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: Replaces the whole assignment set when present
+        departmentIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: Replaces the whole assignment set when present
+        primaryAssigneeId:
+          type: [string, 'null']
+          format: uuid
+
+    TaskStatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        feedback:
+          type: string
+          maxLength: 2000
+          description: Required when requesting changes to a submitted task
+        status: { $ref: '#/components/schemas/TaskStatus' }
+
+    TaskAssign:
+      type: object
+      properties:
+        assigneeIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        departmentIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+        primaryAssigneeId:
+          type: [string, 'null']
+          format: uuid
+        replace:
+          type: boolean
+          default: false
+
+    EditGrantCreate:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: string, format: uuid }
+
+    CommentCreate:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 4000 }
+        replyToId: { type: string, format: uuid, description: Message ID from the same task }
+
+    PaginationMeta:
+      type: object
+      required: [total, page, limit, totalPages]
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        limit: { type: integer }
+        totalPages: { type: integer }
+
+    TaskList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/TaskSummary' }
+        meta: { $ref: '#/components/schemas/PaginationMeta' }
+
+    TaskStats:
+      type: object
+      required: [total, overdue, dueSoon, assignedToMe, createdByMe, byStatus, byPriority]
+      properties:
+        total: { type: integer }
+        overdue: { type: integer }
+        dueSoon: { type: integer }
+        assignedToMe: { type: integer }
+        createdByMe: { type: integer }
+        byStatus:
+          type: object
+          additionalProperties: { type: integer }
+          example: { TODO: 2, IN_PROGRESS: 3, COMPLETED: 1 }
+        byPriority:
+          type: object
+          additionalProperties: { type: integer }
+          example: { LOW: 1, MEDIUM: 2, HIGH: 3, URGENT: 1 }

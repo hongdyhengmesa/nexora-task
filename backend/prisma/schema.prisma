@@ -1,0 +1,449 @@
+// Nexora — Prisma schema
+// PostgreSQL 16+
+//
+// Design notes:
+// - UUID primary keys everywhere (safe to expose in URLs, no enumeration).
+// - Soft delete on tasks (deletedAt) so history/activity survives.
+// - Tasks can be assigned to many users AND/OR many departments via
+//   TaskAssignment, which also records who assigned it and when.
+// - Per-task edit grants let a manager delegate editing to a single employee.
+// - Activity log + comments make the task timeline auditable.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  BLOCKED
+  COMPLETED
+  CANCELLED
+}
+
+enum AssignmentType {
+  USER
+  DEPARTMENT
+}
+
+enum ActivityAction {
+  CREATED
+  UPDATED
+  STATUS_CHANGED
+  ASSIGNED
+  UNASSIGNED
+  COMMENTED
+  ATTACHMENT_ADDED
+  ATTACHMENT_REMOVED
+  DELETED
+  EDIT_GRANTED
+  EDIT_REVOKED
+}
+
+enum NotificationType {
+  ASSIGNED
+  STATUS_CHANGED
+  COMMENTED
+  EDIT_GRANTED
+}
+
+// ---------------------------------------------------------------------------
+// Core entities
+// ---------------------------------------------------------------------------
+
+model Department {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  code        String   @unique
+  description String?
+  jobTitles   String[] @default([])
+  managerId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  manager     User?            @relation("DepartmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  members     User[]           @relation("DepartmentMembers")
+  tasks       Task[]           @relation("TaskDepartment")
+  projects    Project[]        @relation("DepartmentProjects")
+  assignments TaskAssignment[] @relation("AssignmentDepartment")
+  invitations Invitation[]
+
+  @@index([managerId])
+  @@map("departments")
+}
+
+enum ProjectRole {
+  OWNER
+  MANAGER
+  MEMBER
+  VIEWER
+}
+
+model ProjectMember {
+  projectId String
+  userId    String
+  role      ProjectRole
+  removedAt DateTime?
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Project {
+  memberships ProjectMember[]
+  invitations Invitation[]
+  id           String    @id @default(uuid())
+  name         String
+  description  String?
+  departmentId String
+  managerId    String?
+  startDate    DateTime? @db.Timestamptz
+  dueDate      DateTime? @db.Timestamptz
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  department Department @relation("DepartmentProjects", fields: [departmentId], references: [id], onDelete: Cascade)
+  manager    User?      @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
+  tasks      Task[]
+
+  @@unique([departmentId, name])
+  @@index([departmentId])
+  @@index([managerId])
+  @@map("projects")
+}
+
+model WorkspaceBackground {
+  userId String @id
+  image  Bytes
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("workspace_backgrounds")
+}
+
+model User {
+  memberships ProjectMember[]
+  projectRequests Invitation[] @relation("ProjectRecipient")
+  background          WorkspaceBackground?
+  mentions            TaskComment[] @relation("ChatMentions")
+  helpRequests        TaskComment[] @relation("ChatHelp")
+  reactions           ChatReaction[]
+  chatReceipts        TaskCommentReceipt[]
+  id           String   @id @default(uuid())
+  email        String   @unique
+  resetCodeHash    String?
+  resetExpiresAt   DateTime?
+  resetRequestedAt DateTime?
+  resetAttempts    Int      @default(0)
+  sessionVersion   Int      @default(0)
+  passwordHash String
+  fullName     String
+  role         Role     @default(EMPLOYEE)
+  phone        String?
+  accent       String   @default("indigo")
+  mutedEvents  NotificationType[] @default([])
+  signIns      DateTime[] @default([])
+  avatarUrl    String?
+  jobTitle     String?
+  isActive     Boolean  @default(true)
+  departmentId String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  department          Department?          @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  managedDepartments  Department[]         @relation("DepartmentManager")
+  createdTasks        Task[]               @relation("TaskCreator")
+  assignments         TaskAssignment[]     @relation("AssignmentUser")
+  assignmentsMade     TaskAssignment[]     @relation("AssignmentAssignedBy")
+  comments            TaskComment[]
+  attachments         Attachment[]
+  editGrantsReceived  TaskEditGrant[]      @relation("EditGrantUser")
+  editGrantsGiven     TaskEditGrant[]      @relation("EditGrantGrantedBy")
+  activityLogs        TaskActivityLog[]
+  createdCategories   TaskCategory[]       @relation("CategoryCreator")
+  invitationsSent     Invitation[]         @relation("InvitationInviter")
+  managedProjects     Project[]            @relation("ProjectManager")
+  notifications       Notification[]       @relation("NotificationUser")
+  notificationsActor  Notification[]       @relation("NotificationActor")
+
+  @@index([departmentId])
+  @@index([role])
+  @@map("users")
+}
+
+// Email invitations let an admin or a manager bring a new person into the
+// workspace without creating a password for them. Only the SHA-256 hash of the
+// one-time token is stored; the raw token lives in the emailed link.
+model Invitation {
+  projectId String?
+  projectRole ProjectRole?
+  recipientId String?
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  recipient User? @relation("ProjectRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  @@index([recipientId])
+  id           String    @id @default(uuid())
+  email        String
+  tokenHash    String    @unique
+  role         Role      @default(EMPLOYEE)
+  jobTitle     String?
+  departmentId String?
+  invitedById  String
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  invitedBy  User        @relation("InvitationInviter", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([departmentId])
+  @@index([invitedById])
+  @@index([expiresAt])
+  @@map("invitations")
+}
+
+model TaskCategory {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  color       String   @default("#6366f1")
+  description String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User?  @relation("CategoryCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  tasks     Task[]
+
+  @@index([createdById])
+  @@map("task_categories")
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  title       String
+  description String?
+  priority    TaskPriority @default(MEDIUM)
+  status      TaskStatus   @default(TODO)
+  startDate   DateTime?    @db.Timestamptz
+  dueDate     DateTime?    @db.Timestamptz
+  completedAt DateTime?    @db.Timestamptz
+
+  categoryId   String?
+  departmentId String?
+  projectId    String?
+  createdById  String
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  category    TaskCategory?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  department  Department?       @relation("TaskDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  project     Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy   User              @relation("TaskCreator", fields: [createdById], references: [id])
+  assignments TaskAssignment[]
+  attachments Attachment[]
+  comments    TaskComment[]
+  editGrants  TaskEditGrant[]
+  activityLogs TaskActivityLog[]
+  notifications Notification[]
+
+  @@index([status])
+  @@index([priority])
+  @@index([dueDate])
+  @@index([categoryId])
+  @@index([departmentId])
+  @@index([projectId])
+  @@index([createdById])
+  @@index([deletedAt])
+  @@map("tasks")
+}
+
+// One row per (task -> user) or (task -> department) assignment.
+// A task may have both kinds and multiple of each.
+model TaskAssignment {
+  id           String         @id @default(uuid())
+  taskId       String
+  type         AssignmentType
+  userId       String?
+  departmentId String?
+  isPrimary    Boolean        @default(false)
+  assignedById String
+  assignedAt   DateTime       @default(now())
+
+  task       Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user       User?       @relation("AssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  department Department? @relation("AssignmentDepartment", fields: [departmentId], references: [id], onDelete: Cascade)
+  assignedBy User        @relation("AssignmentAssignedBy", fields: [assignedById], references: [id])
+
+  // Postgres treats NULLs as distinct, so these enforce uniqueness only for
+  // the non-null side (task+user, task+department) which is what we want.
+  @@unique([taskId, userId])
+  @@unique([taskId, departmentId])
+  @@index([taskId])
+  @@index([userId])
+  @@index([departmentId])
+  @@map("task_assignments")
+}
+
+model Attachment {
+  id           String   @id @default(uuid())
+  taskId       String
+  fileName     String
+  storedName   String
+  fileUrl      String
+  fileSize     Int
+  mimeType     String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation(fields: [uploadedById], references: [id])
+
+  @@index([taskId])
+  @@map("attachments")
+}
+
+model TaskCommentFile {
+  commentId String      @id
+  comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  fileName  String
+  fileSize  Int
+  mimeType  String
+  content   Bytes
+
+  @@map("task_comment_files")
+}
+
+model TaskCommentReceipt {
+  commentId   String
+  userId      String
+  deliveredAt DateTime    @default(now())
+  seenAt      DateTime?
+  comment     TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId])
+  @@map("task_comment_receipts")
+}
+
+model ChatReaction {
+  commentId String
+  userId    String
+  emoji     String
+  comment   TaskComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId])
+  @@map("chat_reactions")
+}
+
+model TaskComment {
+  mentions   User[] @relation("ChatMentions")
+  reactions  ChatReaction[]
+  helperId   String?
+  helper     User? @relation("ChatHelp", fields: [helperId], references: [id], onDelete: Restrict)
+  resolvedAt DateTime?
+  receipts  TaskCommentReceipt[]
+  file      TaskCommentFile?
+  replyToId String?
+  replyTo   TaskComment?  @relation("CommentReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   TaskComment[] @relation("CommentReplies")
+  id        String   @id @default(uuid())
+  taskId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id])
+
+  @@index([taskId])
+  @@index([replyToId])
+  @@map("task_comments")
+}
+
+// Explicit per-task permission for an employee to edit the task.
+model TaskEditGrant {
+  id          String   @id @default(uuid())
+  taskId      String
+  userId      String
+  grantedById String
+  grantedAt   DateTime @default(now())
+
+  task      Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      User @relation("EditGrantUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User @relation("EditGrantGrantedBy", fields: [grantedById], references: [id])
+
+  @@unique([taskId, userId])
+  @@index([taskId])
+  @@index([userId])
+  @@map("task_edit_grants")
+}
+
+model TaskActivityLog {
+  id        String         @id @default(uuid())
+  taskId    String
+  actorId   String
+  action    ActivityAction
+  metadata  Json?
+  createdAt DateTime       @default(now())
+
+  task  Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@index([taskId])
+  @@index([createdAt])
+  @@map("task_activity_logs")
+}
+
+// In-app notifications. One row per recipient per event. `message` is a
+// ready-to-render string; `payload` carries structured extras (e.g. status).
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  taskId    String?
+  actorId   String?
+  message   String
+  payload   Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user  User? @relation("NotificationUser", fields: [userId], references: [id], onDelete: Cascade)
+  actor User? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  task  Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+  @@map("notifications")
+}

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 480" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="haze" x2="0" y2="1">
+      <stop stop-color="#ffebcf"/>
+      <stop offset="1" stop-color="#ffae9a"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".8" y2=".5">
+      <stop stop-color="#9c91ee"/>
+      <stop offset="1" stop-color="#6c5ed4"/>
+    </linearGradient>
+  </defs>
+  <circle cx="510" cy="281" r="135" fill="#fff" opacity=".16"/>
+  <circle cx="510" cy="281" r="103" fill="url(#haze)"/>
+  <path d="M0 286Q74 244 150 263T324 263T510 287Q596 300 700 220V480H0Z" fill="#c6b7f8"/>
+  <path d="M0 324Q91 284 190 308C380 358 441 255 556 274Q642 285 700 268V480H0Z" fill="#ad9cef"/>
+  <path d="M0 246C172 251 156 351 367 344S530 304 700 308V480H0Z" fill="url(#ridge)"/>
+  <path d="M0 376C191 315 261 431 491 343Q625 286 700 280V480H0Z" fill="#5144b4"/>
+  <path d="M0 316C136 303 254 473 548 394Q654 357 700 384V480H0Z" fill="#342e87"/>
+  <path d="M-15 207C194 366 364 67 231 121C144 156 291 268 442 109" stroke="#6855c5" stroke-width="3" stroke-dasharray="8 10" stroke-linecap="round"/>
+  <path d="M396 73L559 20L488 145L459 101Z" fill="#fff"/>
+  <path d="M396 73L559 20L451 90Z" fill="#f6f5ff"/>
+  <path d="M451 90L559 20L459 101L446 129Z" fill="#8476ed"/>
+  <path d="M446 129L459 101L471 119Z" fill="#5144b4"/>
+</svg>

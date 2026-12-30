@@ -1,0 +1,23 @@
+.member-page { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.member-invite { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.invite-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 22%) auto; align-items: end; gap: 12px; }
+.invite-fields label { font-size: 13px; font-weight: 600; }
+.invite-fields input, .invite-fields select { margin-top: 5px; }
+.invite-fields :is(input, select, button) { height: 40px; }
+.invite-response { padding: 14px; background: var(--indigo-soft); border-radius: 10px; display: grid; gap: 8px; min-width: 0; }
+.member-line { flex-wrap: wrap; }
+.member-line > :last-child { margin-left: auto; }
+.member-line > span.muted { text-transform: capitalize; }
+.member-controls, .request-actions { display: flex; gap: 8px; align-items: center; }
+.member-controls select { width: auto; padding: 6px; }
+.requests-panel { margin-bottom: 18px; }
+.project-request { font-size: 13px; padding: 14px 0; overflow-wrap: anywhere; }
+.notif-list .project-request { padding: 15px 18px; background: var(--indigo-soft); }
+.project-request + .project-request { border-top: 1px solid var(--slate-200); }
+.request-actions { margin-top: 10px; }
+@media (max-width: 720px) {
+  .invite-fields { grid-template-columns: minmax(0, 1fr); }
+  .member-controls { flex-basis: 100%; }
+  .member-controls select { flex: 1; }
+  .invite-response .invite-link-row { flex-wrap: wrap; }
+}

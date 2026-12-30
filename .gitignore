@@ -1,0 +1,43 @@
+# dependencies
+node_modules/
+.pnp/
+
+# builds
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# env & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# uploads / runtime
+backend/uploads/
+backend/storage/
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# local postgres cluster used for development
+backend/.pgdata/
+.pgdata/
+
+# prisma
+backend/prisma/*.db
+backend/prisma/*.db-journal
+
+.env.production
+
+nexora-hosting.tar.gz

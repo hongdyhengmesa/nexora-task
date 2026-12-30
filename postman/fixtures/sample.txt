@@ -1,0 +1,2 @@
+Nexora Postman attachment fixture.
+Uploaded by the Nexora API collection.

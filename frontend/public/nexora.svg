@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Nexora</title>
+  <defs>
+    <linearGradient id="tile" x1="6" y1="3" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6B5AF3"/>
+      <stop offset="1" stop-color="#4338CA"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="46" y1="13" x2="46" y2="51" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#73F5D9"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#tile)"/>
+  <path fill="url(#fold)" d="M40 23a10 10 0 0 1 10-10h1v32a6 6 0 0 1-6 6h-5z"/>
+  <path fill="white" d="M13 51V19a6 6 0 0 1 6-6h2a7 7 0 0 1 5.6 2.8L51 45a6 6 0 0 1-6 6h-2a7 7 0 0 1-5.6-2.8L24 32v9a10 10 0 0 1-10 10z"/>
+</svg>

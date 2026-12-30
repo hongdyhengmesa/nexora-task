@@ -1,0 +1,65 @@
+name: nexora-production
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexora
+      POSTGRES_DB: nexora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a hex database password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexora -d nexora"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NEXORA_PRODUCTION: "true"
+      DATABASE_URL: postgresql://nexora:${POSTGRES_PASSWORD}@db:5432/nexora?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      RESET_CODE_SECRET: ${RESET_CODE_SECRET:?Set RESET_CODE_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      FRONTEND_URL: https://${DOMAIN:?Set DOMAIN}
+      CORS_ORIGIN: https://${DOMAIN}
+      UPLOAD_DIR: ./uploads
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM}
+      INVITE_EXPIRES_HOURS: 48
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  web:
+    build:
+      context: ./frontend
+      target: production
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+volumes:
+  certificates:
+  uploads:
+  database:

@@ -1,0 +1,131 @@
+:root {
+  color-scheme: light;
+  --accent-fill: var(--indigo);
+  --accent-hover: var(--indigo-dark);
+  --column: #eaeef5;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1421;
+  --white: #192233;
+  --column: #131c2b;
+  --slate-50: #141d2c;
+  --slate-100: #222d40;
+  --slate-200: #334158;
+  --slate-300: #51617b;
+  --slate-400: #93a4be;
+  --slate-500: #a8b6cf;
+  --slate-600: #bdc9df;
+  --slate-700: #d4ddef;
+  --slate-800: #e6edf9;
+  --slate-900: #f5f7ff;
+  --red: #ff969f;
+  --red-soft: #492530;
+  --green: #68dfba;
+  --green-soft: #113b36;
+  --amber: #ffc873;
+  --amber-soft: #42311f;
+  --shadow-sm: 0 2px 5px #0002;
+  --shadow: 0 12px 32px -12px #0008;
+  --ring: 0 0 0 3px #9996ff77;
+}
+
+:root[data-theme="dark"], [data-theme="dark"] [data-accent="indigo"] {
+  --indigo: #aba5ff;
+  --accent-fill: #6251dc;
+  --accent-hover: #5141bd;
+}
+[data-theme="dark"] [data-accent="teal"] { --indigo: #5de0cc; --accent-fill: #08786e; --accent-hover: #05625a; }
+[data-theme="dark"] [data-accent="rose"] { --indigo: #ff95bf; --accent-fill: #be185d; --accent-hover: #9d174d; }
+[data-theme="dark"] [data-accent="blue"] { --indigo: #86baff; --accent-fill: #2563eb; --accent-hover: #1d4ed8; }
+:root[data-theme="dark"], [data-theme="dark"] [data-accent] {
+  --indigo-dark: color-mix(in srgb, var(--indigo), white 22%);
+  --indigo-soft: color-mix(in srgb, var(--indigo) 15%, var(--white));
+}
+
+[data-theme="dark"] ::placeholder { color: var(--slate-400); }
+[data-theme="dark"] .login-page:not(.login-page-split) { background: var(--bg); }
+[data-theme="dark"] .nexora-brand { color: var(--slate-900); }
+[data-theme="dark"] .topbar { background: rgb(25 34 51 / 94%); }
+[data-theme="dark"] .notif-badge { background: #be2342; }
+[data-theme="dark"] .alert-error { color: var(--red); border-color: #753746; }
+[data-theme="dark"] .invite-success { background: var(--green-soft); border-color: #255e52; }
+[data-theme="dark"] .category-chip:not(.category-none) { color: var(--slate-800) !important; }
+[data-theme="dark"] .login-hero {
+  background-color: #242442;
+  background-blend-mode: soft-light, multiply;
+  color: var(--slate-900);
+}
+[data-theme="dark"] .login-hero-body p { color: var(--slate-600); }
+[data-theme="dark"] .login-hero::after { opacity: .45; }
+.auth-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  z-index: 1;
+}
+.auth-brand-row .btn-icon { color: inherit; background: var(--white); }
+
+.app-shell { isolation: isolate; }
+.workspace-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: center / cover no-repeat;
+}
+.workspace-wallpaper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    color-mix(in srgb, var(--bg) 86%, transparent),
+    color-mix(in srgb, var(--bg) 74%, transparent) 38%,
+    color-mix(in srgb, var(--bg) 52%, transparent)
+  );
+}
+.workspace-wallpaper ~ .main :is(.page-header, .board-hint, .project-tabs, .back-link, .pagination) {
+  --slate-500: var(--slate-700);
+}
+.workspace-wallpaper ~ .main .board-column:not(.unavailable) {
+  background-color: color-mix(in srgb, var(--column) 88%, transparent);
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 20px;
+}
+.theme-options button {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 12px 0;
+  background: var(--slate-50);
+  color: var(--slate-600);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.theme-options button:hover { border-color: var(--indigo); }
+.theme-options button[aria-pressed="true"] {
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+  color: var(--indigo-dark);
+  font-weight: 650;
+}
+.background-preview {
+  display: block;
+  object-fit: cover;
+  width: 100%;
+  height: 115px;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.background-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.appearance p { margin-top: 9px; font-size: 12px; }

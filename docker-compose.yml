@@ -1,0 +1,89 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: taskflow-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: taskflow
+      POSTGRES_DB: taskflow
+    ports:
+      # Host 5432 is often taken by a local Postgres; expose the container on 5434.
+      - "5434:5432"
+    volumes:
+      - taskflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: [local-mail]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+  backend:
+    build:
+      context: ./backend
+    container_name: taskflow-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://taskflow:taskflow@db:5432/taskflow?schema=public
+      JWT_SECRET: dev-secret-change-me-please-9f2c7a1b4e8d
+      SEED_DEMO: "true"
+      JWT_EXPIRES_IN: 1d
+      PORT: 3000
+      # Direct browser access to the API and Swagger UI.
+      CORS_ORIGIN: http://localhost:8081,http://127.0.0.1:8081,http://localhost:5173,http://localhost:3000
+      UPLOAD_DIR: ./uploads
+      MAX_FILE_SIZE_MB: 10
+      # Invitation links open the web container's public URL.
+      FRONTEND_URL: http://localhost:8081
+      INVITE_EXPIRES_HOURS: 48
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-Nexora <no-reply@nexora.local>}
+      RESET_CODE_SECRET: ${RESET_CODE_SECRET:-}
+      LOCAL_RESET_INBOX: "${LOCAL_RESET_INBOX:-false}"
+    ports:
+      - "3000:3000"
+    volumes:
+      - taskflow_uploads:/app/uploads
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: taskflow-web
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # 8080 is used by another local app, so publish the web UI on 8081.
+      - "8081:80"
+
+volumes:
+  taskflow_pgdata:
+  taskflow_uploads:
