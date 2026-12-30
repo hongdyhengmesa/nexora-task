@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -36,13 +37,16 @@ export class AttachmentsService {
     if (!file) throw new BadRequestException('A file is required');
     await this.getAccess(taskId, actor, 'edit');
 
-    const fileUrl = `/uploads/${file.filename}`;
+    const id = randomUUID();
+    const fileUrl = file.buffer ? `/api/attachments/${id}/download` : `/uploads/${file.filename}`;
     const attachment = await this.prisma.$transaction(async (tx) => {
       const created = await tx.attachment.create({
         data: {
           taskId,
           fileName: file.originalname,
-          storedName: file.filename,
+          id,
+          storedName: file.filename ?? id,
+          ...(file.buffer && { content: { create: { bytes: new Uint8Array(file.buffer) } } }),
           fileUrl,
           fileSize: file.size,
           mimeType: file.mimetype,
@@ -61,6 +65,15 @@ export class AttachmentsService {
       return created;
     });
     return attachment;
+  }
+
+  async download(id: string, actor: AuthUser) {
+    const file = await this.prisma.attachment.findUnique({ where: { id } });
+    if (!file) throw new NotFoundException('Attachment not found');
+    await this.getAccess(file.taskId, actor, 'view');
+    const content = await this.prisma.attachmentContent.findUnique({ where: { attachmentId: id } });
+    if (!content) throw new NotFoundException('File not found');
+    return Buffer.from(content.bytes);
   }
 
   async remove(id: string, actor: AuthUser) {
@@ -95,7 +108,7 @@ export class AttachmentsService {
       });
     });
 
-    await unlink(join(this.uploadDir, attachment.storedName)).catch(() => {
+    if (attachment.fileUrl.startsWith('/uploads/')) await unlink(join(this.uploadDir, attachment.storedName)).catch(() => {
       // File may already be gone; the DB record is the source of truth.
     });
 

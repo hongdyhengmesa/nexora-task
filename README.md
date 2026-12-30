@@ -1,5 +1,7 @@
 # Nexora — Task Assignment Module
 
+[Free hosting with Render, Neon and Brevo](docs/09-free-hosting.md)
+
 [Production hosting and email setup](docs/08-hosting.md)
 
 A complete task assignment module where managers create tasks, assign them to

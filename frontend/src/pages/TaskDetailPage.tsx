@@ -62,6 +62,20 @@ export default function TaskDetailPage() {
   const { connected } = useOutletContext<{ connected: boolean }>();
   const [grantUserId, setGrantUserId] = useState('');
   const [error, setError] = useState('');
+  async function download(event: React.MouseEvent, file: Attachment) {
+    if (!file.fileUrl.startsWith('/api/attachments/')) return;
+    event.preventDefault();
+    try {
+      const blob = await TasksApi.downloadAttachment(file.id);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = file.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch {
+      setError('Could not download the attachment.');
+    }
+  }
   const [confirmDeleteTask, setConfirmDeleteTask] = useState(false);
   const [pendingAttachment, setPendingAttachment] = useState<Attachment | null>(null);
 
@@ -268,7 +282,7 @@ export default function TaskDetailPage() {
                         <Paperclip size={16} />
                       </span>
                       <div className="attachment-info">
-                        <a href={a.fileUrl} download={a.fileName}>
+                        <a href={a.fileUrl} onClick={event => download(event, a)} download={a.fileName}>
                           {a.fileName}
                         </a>
                         <span className="muted small">
@@ -278,7 +292,7 @@ export default function TaskDetailPage() {
                       </div>
                       <a
                         className="btn-icon"
-                        href={a.fileUrl}
+                        href={a.fileUrl} onClick={event => download(event, a)}
                         download={a.fileName}
                         title="Download"
                       >

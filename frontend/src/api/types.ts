@@ -247,7 +247,7 @@ export interface Invitation {
 export interface CreatedInvitation extends Invitation {
   inviteUrl: string;
   emailDelivered: boolean;
-  emailMode?: 'smtp' | 'console';
+  emailMode?: 'smtp' | 'brevo' | 'console';
 }
 
 export interface InvitationPreview {

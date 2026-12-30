@@ -168,6 +168,8 @@ export const TasksApi = {
       })
       .then((r) => r.data);
   },
+  downloadAttachment: (id: string) =>
+    api.get<Blob>(`/attachments/${id}/download`, { responseType: 'blob' }).then(r => r.data),
   removeAttachment: (attachmentId: string) =>
     api.delete(`/attachments/${attachmentId}`).then((r) => r.data),
 };

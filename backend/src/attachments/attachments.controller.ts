@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -37,6 +38,13 @@ export class AttachmentsController {
     @CurrentUser() actor: AuthUser,
   ) {
     return this.attachments.create(id, file, actor);
+  }
+
+  @Get('attachments/:id/download')
+  async download(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthUser) {
+    return new StreamableFile(await this.attachments.download(id, actor), {
+      type: 'application/octet-stream', disposition: 'attachment',
+    });
   }
 
   @Delete('attachments/:id')

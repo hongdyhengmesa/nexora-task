@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+if [ "${SERVE_WEB:-false}" = true ]; then
+  export FRONTEND_URL="${FRONTEND_URL:-${RENDER_EXTERNAL_URL:?Missing public URL}}"
+  export CORS_ORIGIN="$FRONTEND_URL"
+  : "${BREVO_API_KEY:?Missing Brevo API key}" "${MAIL_FROM:?Missing verified sender}"
+fi
+
 echo "[entrypoint] applying database migrations..."
 npx prisma migrate deploy
 

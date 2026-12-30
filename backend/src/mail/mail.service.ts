@@ -1,3 +1,4 @@
+import { brevoTransport, MailTransport } from './brevo';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Role } from '@prisma/client';
@@ -18,7 +19,7 @@ export interface InvitationEmail {
 
 export interface MailResult {
   delivered: boolean;
-  mode: 'smtp' | 'console';
+  mode: 'smtp' | 'brevo' | 'console';
 }
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -30,10 +31,11 @@ const ROLE_LABEL: Record<Role, string> = {
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
-  private readonly transporter: nodemailer.Transporter | null;
-  private readonly resetTransport: nodemailer.Transporter | null;
+  private readonly transporter: MailTransport | null;
+  private readonly resetTransport: MailTransport | null;
   private readonly from: string;
 
+  private readonly transportMode: MailResult['mode'] = 'smtp';
   private verification?: Promise<boolean>;
   private verifyAfter = 0;
 
@@ -46,6 +48,13 @@ export class MailService {
     const sender = config.get<string>('MAIL_FROM');
     this.from = gmail && user && (!sender || sender.endsWith('@nexora.local>'))
       ? `Nexora <${user}>` : sender || 'Nexora <no-reply@nexora.local>';
+
+    const key = config.get<string>('BREVO_API_KEY')?.trim();
+    if (key) {
+      this.transportMode = 'brevo';
+      this.transporter = this.resetTransport = brevoTransport(key, this.from.trim());
+      return;
+    }
 
     if (!host) {
       this.transporter = null;
@@ -84,7 +93,7 @@ export class MailService {
         this.verifyAfter = Date.now() + 60_000;
         return true;
       }).catch((error: NodeJS.ErrnoException) => {
-        this.logger.error(`SMTP verification failed (${error.code || 'connection error'})`);
+        this.logger.error(`Email verification failed (${error.code || 'connection error'})`);
         this.verifyAfter = Date.now() + 10_000;
         return false;
       });
@@ -184,10 +193,10 @@ export class MailService {
         text,
         html,
       });
-      return { delivered: true, mode: 'smtp' };
+      return { delivered: true, mode: this.transportMode };
     } catch (error) {
-      this.logger.error('Invitation email failed. Check the SMTP credentials and sender settings.');
-      return { delivered: false, mode: 'smtp' };
+      this.logger.error('Invitation email failed. Check the mail credentials and sender settings.');
+      return { delivered: false, mode: this.transportMode };
     }
   }
 }

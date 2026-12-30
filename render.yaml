@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: nexora-task
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: RESET_CODE_SECRET
+        generateValue: true

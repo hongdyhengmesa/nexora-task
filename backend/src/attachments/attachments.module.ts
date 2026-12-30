@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MulterModule } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
+import { diskStorage, memoryStorage } from 'multer';
 import { randomUUID } from 'crypto';
 import { mkdirSync } from 'fs';
 import { extname, join } from 'path';
@@ -21,7 +21,7 @@ import { TasksModule } from '../tasks/tasks.module';
           config.get<string>('UPLOAD_DIR') || './uploads',
         );
         return {
-          storage: diskStorage({
+          storage: config.get('DATABASE_ATTACHMENTS') === 'true' ? memoryStorage() : diskStorage({
             destination: (_req, _file, cb) => {
               mkdirSync(uploadDir, { recursive: true });
               cb(null, uploadDir);
