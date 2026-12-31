@@ -2,7 +2,8 @@
 set -eu
 
 if [ "${SERVE_WEB:-false}" = true ]; then
-  export FRONTEND_URL="${FRONTEND_URL:-${RENDER_EXTERNAL_URL:?Missing public URL}}"
+  FRONTEND_URL=$(node scripts/first-admin.cjs --origin)
+  export FRONTEND_URL
   export CORS_ORIGIN="$FRONTEND_URL"
   : "${BREVO_API_KEY:?Missing Brevo API key}" "${MAIL_FROM:?Missing verified sender}"
 fi

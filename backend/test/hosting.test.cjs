@@ -25,3 +25,13 @@ test('production rejects a local link, missing admin and shared secrets', async 
   await assert.rejects(initialize({}, { ...settings, ADMIN_EMAIL: '' }), /ADMIN_EMAIL/);
   await assert.rejects(initialize({}, { ...settings, JWT_SECRET: settings.RESET_CODE_SECRET }), /separate/);
 });
+
+test('Render normalizes the Netlify URL used for CORS and links', () => {
+  const { frontendOrigin } = require('../scripts/first-admin.cjs');
+  assert.equal(frontendOrigin('  https://Nexora.netlify.app/ '), 'https://nexora.netlify.app');
+  assert.equal(frontendOrigin('https://nexora.onrender.com'), 'https://nexora.onrender.com');
+  for (const url of [undefined, 'http://example.org', 'https://a.netlify.app/login',
+    'https://a.netlify.app?token=example', 'https://user@example.org', 'https://example.org:bad']) {
+    assert.throws(() => frontendOrigin(url), /FRONTEND_URL/);
+  }
+});

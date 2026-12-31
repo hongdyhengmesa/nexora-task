@@ -3,13 +3,24 @@ const { randomBytes } = require('node:crypto');
 const { isEmail, isFQDN } = require('class-validator');
 const bcrypt = require('bcrypt');
 
+function frontendOrigin(value) {
+  const invalid = new Error('Check FRONTEND_URL (DOMAIN in Docker Compose). Use the public HTTPS site URL without a page path, query or fragment.');
+  const raw = value?.trim();
+  if (!raw || !/^https:\/\/[^/?#\\\s@]+\/*$/i.test(raw)) throw invalid;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw invalid;
+  }
+  if (!isFQDN(url.hostname) || url.hostname.endsWith('.local')) throw invalid;
+  return url.origin;
+}
+
 async function initialize(db, env) {
   const email = env.ADMIN_EMAIL?.trim().toLowerCase();
-  const origin = new URL(env.FRONTEND_URL);
-  if (!isEmail(email) || !isFQDN(origin.hostname) || origin.protocol !== 'https:' ||
-      origin.origin !== env.FRONTEND_URL || origin.hostname.endsWith('.local')) {
-    throw new Error('Check ADMIN_EMAIL and DOMAIN');
-  }
+  if (!isEmail(email)) throw new Error('Check ADMIN_EMAIL. Enter one email address without quotes or a display name.');
+  frontendOrigin(env.FRONTEND_URL);
   if (![env.JWT_SECRET, env.RESET_CODE_SECRET].every(s => s?.length >= 32) ||
       env.JWT_SECRET === env.RESET_CODE_SECRET) {
     throw new Error('Set separate random JWT and reset secrets of at least 32 characters');
@@ -23,11 +34,18 @@ async function initialize(db, env) {
   console.log('First administrator created. Use Forgot password to sign in.');
 }
 
-if (require.main === module) {
+if (require.main === module && process.argv[2] === '--origin') {
+  try {
+    console.log(frontendOrigin(process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+} else if (require.main === module) {
   const db = new PrismaClient();
   initialize(db, process.env).catch(error => {
     console.error(error.constructor === Error ? error.message : 'Could not initialize administrator');
     process.exitCode = 1;
   }).finally(() => db.$disconnect());
 }
-module.exports = { initialize };
+module.exports = { initialize, frontendOrigin };
