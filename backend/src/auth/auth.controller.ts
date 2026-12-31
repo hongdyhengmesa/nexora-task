@@ -1,6 +1,6 @@
-import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
+import { ForgotPasswordDto, ResetPasswordDto, VerifyResetCodeDto } from './dto/password-reset.dto';
 import { PasswordResetService } from './password-reset.service';
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { AcceptInvitationDto } from './dto/accept-invitation.dto';
@@ -27,9 +27,18 @@ export class AuthController {
   }
 
   @Public()
+  @Post('verify-reset-code')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Exchange an email code for a single-use password reset token' })
+  verifyResetCode(@Body() dto: VerifyResetCodeDto) {
+    return this.recovery.verify(dto);
+  }
+
+  @Public()
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Consume a reset code and set a new password' })
+  @ApiOperation({ summary: 'Consume a reset token and set a new password' })
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.recovery.reset(dto);
   }

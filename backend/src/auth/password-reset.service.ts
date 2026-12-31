@@ -4,7 +4,7 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import * as bcrypt from 'bcrypt';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { ResetPasswordDto } from './dto/password-reset.dto';
+import { ResetPasswordDto, VerifyResetCodeDto } from './dto/password-reset.dto';
 
 const TTL = 10 * 60_000;
 const COOLDOWN = 60_000;
@@ -66,16 +66,13 @@ export class PasswordResetService {
     return { success: true };
   }
 
-  async reset({ email: address, code, newPassword }: ResetPasswordDto) {
-    if (Buffer.byteLength(newPassword) > 72) {
-      throw new BadRequestException('Password must be at most 72 bytes');
-    }
+  async verify({ email: address, code }: VerifyResetCodeDto) {
     const email = address.toLowerCase();
     const account = await this.prisma.user.findUnique({
       where: { email },
       select: { resetCodeHash: true, resetRequestedAt: true, resetExpiresAt: true, resetAttempts: true, isActive: true },
     });
-    if (!account?.isActive || !account.resetCodeHash || !account.resetRequestedAt ||
+    if (!account?.isActive || !account.resetCodeHash || account.resetCodeHash.startsWith('verified:') || !account.resetRequestedAt ||
         !account.resetExpiresAt || account.resetExpiresAt <= new Date() || account.resetAttempts >= MAX_ATTEMPTS) {
       throw new BadRequestException(INVALID);
     }
@@ -89,6 +86,35 @@ export class PasswordResetService {
       throw new BadRequestException(INVALID);
     }
 
+    // Replacing the code digest atomically prevents concurrent exchanges and replay.
+    const resetToken = randomBytes(32).toString('hex');
+    const verified = await this.prisma.user.updateMany({
+      where: { ...where, resetExpiresAt: { gt: new Date() } },
+      data: {
+        resetCodeHash: this.tokenDigest(email, resetToken),
+        resetExpiresAt: new Date(Date.now() + TTL),
+      },
+    });
+    if (!verified.count) throw new BadRequestException(INVALID);
+    return { resetToken };
+  }
+
+  private tokenDigest(email: string, token: string) {
+    return 'verified:' + createHmac('sha256', this.secret)
+      .update(JSON.stringify([email, token])).digest('hex');
+  }
+
+  async reset({ email: address, resetToken, newPassword }: ResetPasswordDto) {
+    if (Buffer.byteLength(newPassword) > 72) {
+      throw new BadRequestException('Password must be at most 72 bytes');
+    }
+    const email = address.toLowerCase();
+    const where = { email, isActive: true, resetCodeHash: this.tokenDigest(email, resetToken) };
+    const expired = 'Verification expired or already used. Request a new code.';
+    const account = await this.prisma.user.findFirst({
+      where: { ...where, resetExpiresAt: { gt: new Date() } }, select: { id: true },
+    });
+    if (!account) throw new BadRequestException(expired);
     const passwordHash = await bcrypt.hash(newPassword, 10);
     // Consume the current challenge, change the password and revoke sessions
     // in one write. A concurrent resend or successful reset invalidates it.
@@ -99,7 +125,7 @@ export class PasswordResetService {
         resetCodeHash: null, resetExpiresAt: null, resetRequestedAt: null, resetAttempts: 0,
       },
     });
-    if (!result.count) throw new BadRequestException(INVALID);
+    if (!result.count) throw new BadRequestException(expired);
     void this.mail.sendPasswordResetNotice(email)
       .catch(() => this.logger.warn('Could not deliver password reset confirmation'));
     return { success: true };

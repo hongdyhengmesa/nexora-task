@@ -7,7 +7,7 @@ info:
     comments, activity and role + ownership permissions.
 
     All routes except `POST /auth/login`, `POST /auth/register`,
-    `POST /auth/forgot-password`, `POST /auth/reset-password`,
+    `POST /auth/forgot-password`, `POST /auth/verify-reset-code`, `POST /auth/reset-password`,
     `POST /auth/accept-invite`, `GET /invitations/verify` and `GET /health`
     require a bearer JWT. Task-scoped authorization is evaluated server-side on
     every request; the `permissions` object on a task detail is advisory UI
@@ -101,11 +101,11 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '503': { description: Email transport unavailable }
 
-  /auth/reset-password:
+  /auth/verify-reset-code:
     post:
       tags: [auth]
-      operationId: resetPassword
-      summary: Set a new password with a one-time code
+      operationId: verifyResetCode
+      summary: Exchange a six-digit code for a reset token
       security: []
       requestBody:
         required: true
@@ -113,10 +113,38 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, code, newPassword]
+              required: [email, code]
               properties:
                 email: { type: string, format: email }
                 code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Single-use token valid for ten minutes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resetToken]
+                properties:
+                  resetToken: { type: string, pattern: '^[a-f0-9]{64}$' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with a reset token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, resetToken, newPassword]
+              properties:
+                email: { type: string, format: email }
+                resetToken: { type: string, pattern: '^[a-f0-9]{64}$', writeOnly: true }
                 newPassword: { type: string, minLength: 8, maxLength: 72, writeOnly: true }
       responses:
         '200': { description: Password reset and existing access tokens revoked }

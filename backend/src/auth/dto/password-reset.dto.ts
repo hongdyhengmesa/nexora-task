@@ -8,11 +8,18 @@ export class ForgotPasswordDto {
   email: string;
 }
 
-export class ResetPasswordDto extends ForgotPasswordDto {
+export class VerifyResetCodeDto extends ForgotPasswordDto {
   @ApiProperty({ description: 'Six-digit email code, including any leading zeros' })
   @IsString()
   @Matches(/^[0-9]{6}$/, { message: 'Enter the six-digit code' })
   code: string;
+}
+
+export class ResetPasswordDto extends ForgotPasswordDto {
+  @ApiProperty({ writeOnly: true })
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/, { message: 'Verify your email code again.' })
+  resetToken: string;
 
   @ApiProperty({ minLength: 8, writeOnly: true })
   @IsString()

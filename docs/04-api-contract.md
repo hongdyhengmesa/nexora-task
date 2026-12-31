@@ -118,13 +118,19 @@ Send `{ "email": "member@example.com" }`. The response is HTTP 202 with
 An active member receives a six-digit code by email. A missing mail transport
 returns HTTP 503. A new code supersedes the previous one after a 60-second cooldown.
 
+### `POST /auth/verify-reset-code` — public
+
+Send `email` and a six-digit string `code`, keeping any leading zeros. Codes
+expire after ten minutes or five failed attempts. HTTP 200 consumes the code
+and returns a single-use `resetToken` valid for ten minutes. Keep it in memory.
+A new code invalidates any previous token.
+
 ### `POST /auth/reset-password` — public
 
-Send `email`, a six-digit string `code`, and `newPassword` (at least eight
-characters and at most 72 UTF-8 bytes). HTTP 400 covers invalid input, an
-expired or consumed code, and attempts after five incorrect guesses.
-Codes expire after ten minutes. HTTP 200 indicates the new password is set.
-Sign in again to obtain a fresh JWT.
+Send `email`, `resetToken` and `newPassword` (at least eight characters and
+at most 72 UTF-8 bytes). HTTP 400 covers invalid input and expired or used
+tokens. HTTP 200 indicates the password changed and all existing sessions
+ended. Sign in again to obtain a fresh JWT.
 
 ### `POST /auth/register` — public
 

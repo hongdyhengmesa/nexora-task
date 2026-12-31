@@ -64,8 +64,10 @@ export function apiError(error: unknown, fallback = 'Something went wrong') {
 
 export const AuthApi = {
   forgotPassword: (email: string) => api.post('/auth/forgot-password', { email }),
-  resetPassword: (email: string, code: string, newPassword: string) =>
-    api.post('/auth/reset-password', { email, code, newPassword }),
+  verifyResetCode: (email: string, code: string) =>
+    api.post<{ resetToken: string }>('/auth/verify-reset-code', { email, code }).then(r => r.data),
+  resetPassword: (email: string, resetToken: string, newPassword: string) =>
+    api.post('/auth/reset-password', { email, resetToken, newPassword }),
   login: (email: string, password: string) =>
     api.post<AuthResponse>('/auth/login', { email, password }).then((r) => r.data),
   register: (input: {

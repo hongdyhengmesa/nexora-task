@@ -19,6 +19,9 @@ function setup() {
   };
   const user = {
     findUnique: async () => ({ ...account }),
+    findFirst: async ({ where }) => where.email === email && account.isActive &&
+      where.resetCodeHash === account.resetCodeHash && account.resetExpiresAt > where.resetExpiresAt.gt
+        ? { id: 'employee' } : null,
     updateMany: async ({ where, data }) => {
       if (where.email !== email || !account.isActive) return { count: 0 };
       if (where.resetCodeHash && where.resetCodeHash !== account.resetCodeHash) return { count: 0 };
@@ -54,20 +57,21 @@ test('expiry and five failed attempts prevent a reset', async () => {
   const code = sent[0].code;
   const wrong = code === '012345' ? '123456' : '012345';
   for (let i = 0; i < 5; i++) {
-    await assert.rejects(service.reset({ email, code: wrong, newPassword }), { status: 400 });
+    await assert.rejects(service.verify({ email, code: wrong }), { status: 400 });
   }
   assert.equal(account.resetAttempts, 5);
-  await assert.rejects(service.reset({ email, code, newPassword }), { status: 400 });
+  await assert.rejects(service.verify({ email, code }), { status: 400 });
   account.resetAttempts = 0;
   account.resetExpiresAt = new Date(0);
-  await assert.rejects(service.reset({ email, code, newPassword }), { status: 400 });
+  await assert.rejects(service.verify({ email, code }), { status: 400 });
   assert.equal(account.sessionVersion, 0);
 });
 
 test('only one concurrent reset succeeds and earlier sessions fail validation', async () => {
   const { service, account, sent, notices } = setup();
   await service.request(email);
-  const input = { email, code: sent[0].code, newPassword };
+  const { resetToken } = await service.verify({ email, code: sent[0].code });
+  const input = { email, resetToken, newPassword };
   const outcomes = await Promise.allSettled([service.reset(input), service.reset(input)]);
   assert.equal(outcomes.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(account.sessionVersion, 1);
@@ -126,4 +130,23 @@ test('SMTP authentication failure returns 503 before any code is created', async
   const mail = gmail({ SMTP_USER: email, SMTP_PASS: 'invalid' });
   const service = new PasswordResetService({}, mail, { get: () => undefined });
   await assert.rejects(service.request(email), { status: 503 });
+});
+
+test('verification consumes the code only once and never changes the password', async () => {
+  const { service, account, sent } = setup();
+  await service.request(email);
+  const input = { email, code: sent[0].code };
+  const results = await Promise.allSettled([service.verify(input), service.verify(input)]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  const { resetToken } = results.find(r => r.status === 'fulfilled').value;
+  assert.match(resetToken, /^[a-f0-9]{64}$/);
+  assert.ok(!account.resetCodeHash.includes(resetToken));
+  assert.equal(account.passwordHash, undefined);
+  assert.equal(account.sessionVersion, 0);
+  await assert.rejects(service.verify(input), { status: 400 });
+  const reset = { email, resetToken, newPassword };
+  await assert.rejects(service.reset({ ...reset, resetToken: '0'.repeat(64) }), { status: 400 });
+  await assert.rejects(service.reset({ ...reset, email: 'other@example.org' }), { status: 400 });
+  account.resetExpiresAt = new Date(0);
+  await assert.rejects(service.reset(reset), { status: 400 });
 });
