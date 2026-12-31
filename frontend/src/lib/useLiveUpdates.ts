@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { TOKEN_KEY } from '../api';
+import { API_BASE, TOKEN_KEY } from '../api';
 
 // Use fetch so the session token stays in the Authorization header. The
 // stream carries single-line refresh signals, never message text.
@@ -11,7 +11,7 @@ export function useLiveUpdates(taskId?: string) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const base = import.meta.env.VITE_API_URL ?? '/api';
+    const base = API_BASE;
     const query = taskId ? '?' + new URLSearchParams({ taskId }) : '';
     let retry: number;
     let delay = 1000;

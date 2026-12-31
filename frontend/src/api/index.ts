@@ -26,9 +26,13 @@ import type {
 
 export const TOKEN_KEY = 'tf_token';
 
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? '/api',
-});
+// Both the Render origin and the full API URL are valid deployment settings.
+const configuredBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+export const API_BASE = /^https?:\/\/[^/]+$/i.test(configuredBase)
+  ? configuredBase + '/api'
+  : configuredBase || '/api';
+
+const api = axios.create({ baseURL: API_BASE });
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);
