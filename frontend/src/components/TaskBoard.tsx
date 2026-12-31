@@ -76,6 +76,30 @@ function Column({ status, tasks, active, ...controls }: Controls & {
 
 export default function TaskBoard({ tasks }: { tasks: Task[] }) {
   const client = useQueryClient();
+  const board = useRef<HTMLDivElement>(null);
+  const switcher = useRef<HTMLElement>(null);
+  const [column, setColumn] = useState(0);
+
+  function goToColumn(index: number) {
+    const container = board.current;
+    const target = container?.children[index] as HTMLElement | undefined;
+    if (!container || !target) return;
+    container.scrollTo({ left: target.offsetLeft, top: 0 });
+  }
+
+  function syncColumn() {
+    const strip = board.current;
+    const nav = switcher.current;
+    if (!strip || !nav?.offsetWidth) return;
+    const stride = (strip.children[1] as HTMLElement)?.offsetLeft;
+    if (!stride) return;
+    const index = Math.max(0, Math.min(STATUS_ORDER.length - 1, Math.round(strip.scrollLeft / stride)));
+    if (index === column) return;
+    setColumn(index);
+    const button = nav.children[index] as HTMLElement;
+    nav.scrollLeft = button.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2;
+  }
+
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
@@ -121,12 +145,26 @@ export default function TaskBoard({ tasks }: { tasks: Task[] }) {
     ? [{ ...pending.task, status: pending.status }, ...tasks.filter(t => t.id !== pending.task.id)]
     : tasks;
 
+  const columns = STATUS_ORDER.map(status => ({
+    status, tasks: cards.filter(card => card.status === status),
+  }));
+
   return (
     <>
-      <p className="muted small board-hint" role="status">
+      <p className={`muted small board-hint${move.isPending ? ' saving' : ''}`} role="status">
         {move.isPending ? 'Saving…' : 'Drag a card or use its move menu. On touch screens, press and hold to drag.'}
       </p>
       {message && !review && <div role="alert" className="alert alert-error">{message}</div>}
+      <nav ref={switcher} className="board-switcher" aria-label="Jump to board column">
+        {columns.map(({ status, tasks }, index) => {
+          const { color, label } = STATUS_META[status];
+          return <button key={status} type="button" aria-pressed={column === index}
+            onClick={() => goToColumn(index)}>
+            <span className="dot" style={{ background: color }} />
+            {label} <span>{tasks.length}</span>
+          </button>;
+        })}
+      </nav>
       <DndContext sensors={sensors} collisionDetection={pointerWithin}
         autoScroll={{ acceleration: 5, threshold: { x: 0.14, y: 0.12 } }}
         onDragStart={({ active }) => { setMessage(''); setActiveId(String(active.id)); }}
@@ -135,10 +173,10 @@ export default function TaskBoard({ tasks }: { tasks: Task[] }) {
           setActiveId(undefined);
           if (active && over) onMove({ task: active, status: over.id as TaskStatus });
         }}>
-        <div className="board">
-          {STATUS_ORDER.map(status => (
+        <div className="board" ref={board} data-dragging={!!active} onScroll={syncColumn}>
+          {columns.map(({ status, tasks }) => (
             <Column key={status} status={status} active={active} busy={move.isPending}
-              tasks={cards.filter(t => t.status === status)} onMove={onMove} />
+              tasks={tasks} onMove={onMove} />
           ))}
         </div>
         <DragOverlay dropAnimation={null}>

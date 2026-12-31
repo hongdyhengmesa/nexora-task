@@ -26,6 +26,10 @@ export default function CalendarView({ tasks }: { tasks: Task[] }) {
   });
 
   const todayKey = dayKey(new Date());
+  const [selected, setSelected] = useState(() => new Date());
+  const selectedKey = dayKey(selected);
+  const projectState = location.pathname.startsWith('/projects/')
+    ? { projectPath: location.pathname + location.search } : undefined;
 
   const byDay = useMemo(() => {
     const map: Record<string, Task[]> = {};
@@ -58,11 +62,14 @@ export default function CalendarView({ tasks }: { tasks: Task[] }) {
 
   const goToday = () => {
     const now = new Date();
+    setSelected(now);
     setMonth(new Date(now.getFullYear(), now.getMonth(), 1));
   };
 
   const shift = (delta: number) => {
-    setMonth((m) => new Date(m.getFullYear(), m.getMonth() + delta, 1));
+    const next = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+    setMonth(next);
+    setSelected(next);
   };
 
   return (
@@ -110,6 +117,16 @@ export default function CalendarView({ tasks }: { tasks: Task[] }) {
                 key === todayKey ? ' today' : ''
               }`}
             >
+              <button className="calendar-pick" type="button" aria-pressed={key === selectedKey}
+                aria-label={date.toLocaleDateString(undefined, { dateStyle: 'full' }) + ', ' + dayTasks.length + ' tasks'}
+                onClick={() => setSelected(date)}>
+                <span className="calendar-daynum">{date.getDate()}</span>
+                <span className="calendar-markers">
+                  {dayTasks.slice(0, 3).map(task => (
+                    <span key={task.id} className="dot" style={{ background: STATUS_META[task.status].color }} />
+                  ))}
+                </span>
+              </button>
               <span className="calendar-daynum">{date.getDate()}</span>
               <div className="calendar-daytasks">
                 {dayTasks.slice(0, 3).map((task) => {
@@ -118,7 +135,7 @@ export default function CalendarView({ tasks }: { tasks: Task[] }) {
                     <Link
                       key={task.id}
                       to={`/tasks/${task.id}`}
-                      state={location.pathname.startsWith('/projects/') ? { projectPath: location.pathname + location.search } : undefined}
+                      state={projectState}
                       className={`calendar-task${overdue ? ' overdue' : ''}`}
                       title={task.title}
                     >
@@ -138,6 +155,17 @@ export default function CalendarView({ tasks }: { tasks: Task[] }) {
           );
         })}
       </div>
+
+      <section className="calendar-agenda" aria-live="polite">
+        <h3>{selected.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</h3>
+        {byDay[selectedKey]?.map(task => (
+          <Link key={task.id} to={`/tasks/${task.id}`} state={projectState}>
+            <span className="dot" style={{ background: STATUS_META[task.status].color }} />
+            <span>{task.title}<small>{STATUS_META[task.status].label}</small></span>
+            <ChevronRight size={16} />
+          </Link>
+        )) ?? <p className="muted">No tasks due on this day.</p>}
+      </section>
 
       {tasks.every((t) => !t.dueDate) && (
         <p className="calendar-hint">

@@ -156,6 +156,13 @@ export default function Layout() {
     setOpen(false);
   }, [location.pathname]);
 
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1025px)');
+    const closeDrawer = () => setOpen(false);
+    desktop.addEventListener('change', closeDrawer);
+    return () => desktop.removeEventListener('change', closeDrawer);
+  }, []);
+
   const handleLogout = () => {
     logout();
     navigate('/login', { replace: true });
