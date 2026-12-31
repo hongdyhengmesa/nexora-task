@@ -1,4 +1,4 @@
-import { defer, finalize, interval, map, merge, startWith, Subject, takeUntil, timer } from 'rxjs';
+import { EMPTY, filter, exhaustMap, defer, finalize, interval, map, merge, startWith, Subject, takeUntil, timer } from 'rxjs';
 import { Injectable } from '@nestjs/common';
 import { NotificationType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,16 +31,23 @@ export class NotificationsService {
     events: Subject<string>;
   }>();
 
-  stream(userId: string, expiresAt?: number, taskId?: string) {
+  stream(userId: string, expiresAt?: number, taskId?: string, sessionId?: string) {
     return defer(() => {
       const events = new Subject<string>();
       const connection = { userId, taskId, events };
       this.connections.add(connection);
       const lifetime = Math.min(900_000, (expiresAt ?? Infinity) - Date.now());
+      const revoked = sessionId ? interval(20000).pipe(
+        exhaustMap(() => this.prisma.loginSession.findUnique({
+          where: { id: sessionId },
+          select: { version: true, revokedAt: true, user: { select: { sessionVersion: true, isActive: true } } },
+        })),
+        filter(s => !s || !!s.revokedAt || !s.user.isActive || s.version !== s.user.sessionVersion),
+      ) : EMPTY;
       return merge(events, interval(20000).pipe(map(() => 'ping'))).pipe(
         startWith('ready'),
         map(data => ({ data })),
-        takeUntil(timer(Math.max(0, lifetime))),
+        takeUntil(merge(revoked, timer(Math.max(0, lifetime)))),
         finalize(() => this.connections.delete(connection)),
       );
     });

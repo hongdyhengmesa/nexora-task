@@ -124,6 +124,15 @@ export class MailService {
     });
   }
 
+  async sendSecurityAlert(to: string, action: string, device: string, ip: string) {
+    if (!this.transporter) throw new Error('Email unavailable');
+    await this.transporter.sendMail({
+      from: this.from, to: { name: '', address: to }, subject: 'Nexora security alert · ' + action,
+      text: [action, new Date().toUTCString(), device, 'IP ' + ip,
+        'If this was unexpected, open Nexora directly, review your sessions and change your password.'].join('\n'),
+    });
+  }
+
   async sendPasswordResetNotice(to: string) {
     await this.resetTransport?.sendMail({
       from: this.from, to: { name: '', address: to },

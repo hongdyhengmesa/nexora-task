@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { SecurityGuard, DeniedFilter } from './security/security.guard';
+import { APP_GUARD, APP_FILTER } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -33,6 +34,8 @@ import { RolesGuard } from './common/guards/roles.guard';
     HealthModule,
   ],
   providers: [
+    { provide: APP_FILTER, useClass: DeniedFilter },
+    { provide: APP_GUARD, useClass: SecurityGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],

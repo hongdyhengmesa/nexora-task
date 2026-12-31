@@ -71,6 +71,11 @@ export function useLiveUpdates(taskId?: string) {
           headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
           signal: attempt.signal,
         });
+        if (response.status === 401 && !signal.aborted && localStorage.getItem(TOKEN_KEY) === token) {
+          localStorage.removeItem(TOKEN_KEY);
+          window.location.replace('/login');
+          return;
+        }
         if (!response.ok || !response.body) throw new Error('Stream unavailable');
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';

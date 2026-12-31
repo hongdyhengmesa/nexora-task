@@ -1,4 +1,7 @@
+import type { Request } from 'express';
+import { SecurityService, client } from '../security/security.service';
 import {
+  Req,
   Body,
   Header,
   Put,
@@ -29,7 +32,7 @@ import { AuthUser } from '../common/interfaces/auth-user.interface';
 @ApiBearerAuth()
 @Controller('users')
 export class UsersController {
-  constructor(private readonly users: UsersService) {}
+  constructor(private readonly users: UsersService, private readonly security: SecurityService) {}
 
   @Roles(Role.ADMIN, Role.MANAGER)
   @Get()
@@ -85,20 +88,35 @@ export class UsersController {
   }
 
   @Patch(':id')
-  update(
+  async update(
+    @Req() req: Request,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserDto,
     @CurrentUser() actor: AuthUser,
   ) {
-    return this.users.update(id, dto, actor);
+    const result = await this.users.update(id, dto, actor);
+    const c = client(req);
+    if (dto.isActive !== undefined) {
+      await this.security.event(c, dto.isActive ? 'Account activated' : 'Account suspended', 'warning', actor.id, id);
+    }
+    if (dto.role) await this.security.event(c, 'Role set to ' + dto.role, 'warning', actor.id, id);
+    if (dto.password) await this.security.event(c, 'Password changed', 'warning', actor.id, id);
+    if (dto.email && dto.email.toLowerCase() !== actor.email) {
+      await this.security.event(c, 'Email changed', 'warning', actor.id);
+      void this.security.alert(actor.email, 'Sign-in email changed', c);
+    }
+    return result;
   }
 
   @Roles(Role.ADMIN)
   @Delete(':id')
-  deactivate(
+  async deactivate(
+    @Req() req: Request,
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthUser,
   ) {
-    return this.users.deactivate(id, actor);
+    const result = await this.users.deactivate(id, actor);
+    await this.security.event(client(req), 'Account suspended', 'warning', actor.id, id);
+    return result;
   }
 }

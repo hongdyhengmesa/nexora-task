@@ -7,6 +7,7 @@ import { AuthUser } from '../common/interfaces/auth-user.interface';
 
 interface JwtPayload {
   sub: string;
+  sid: string;
   exp: number;
   sessionVersion?: number;
   email: string;
@@ -27,16 +28,23 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser> {
+    if (!payload.sid || !payload.sub) throw new UnauthorizedException('Please sign in again');
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: { memberships: true, managedDepartments: { select: { id: true } } },
+      include: {
+        sessions: { where: { id: payload.sid, version: payload.sessionVersion ?? 0, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } },
+        authenticator: { select: { enabled: true } },
+        memberships: true, managedDepartments: { select: { id: true } } },
     });
-    if (!user || !user.isActive || (payload.sessionVersion ?? 0) !== user.sessionVersion) {
+    if (!user || !user.isActive || !user.sessions.length || (payload.sessionVersion ?? 0) !== user.sessionVersion) {
       throw new UnauthorizedException('Account is inactive or missing');
     }
     return {
       id: user.id,
       expiresAt: payload.exp * 1000,
+      sessionId: payload.sid,
+      sessionVersion: user.sessionVersion,
+      setupRequired: user.role === 'ADMIN' && !user.authenticator?.enabled,
       email: user.email,
       fullName: user.fullName,
       role: user.role,

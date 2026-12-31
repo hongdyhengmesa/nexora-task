@@ -1,3 +1,4 @@
+import { Sessions } from './SecurityPage';
 import Appearance from '../components/Appearance';
 import { useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -231,6 +232,7 @@ export default function ProfilePage() {
         <div>
           <PersonalDetails user={user} />
           <PasswordForm />
+          <Sessions />
         </div>
         <div>
           <Appearance userId={user.id} />

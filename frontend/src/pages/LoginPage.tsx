@@ -13,18 +13,39 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const [challenge, setChallenge] = useState(false);
+  const [factor, setFactor] = useState('');
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      if (!await login(email.trim(), password, challenge ? factor.trim() : undefined)) setChallenge(true);
     } catch (err) {
       setError(apiError(err, 'Unable to sign in'));
     } finally {
       setLoading(false);
     }
   };
+
+  if (challenge) return (
+    <form className="login-card" onSubmit={submit}>
+      <div className="auth-heading">
+        <h1>Verify your sign-in</h1>
+        <p className="muted">Enter the six-digit code from your authenticator app or a single-use recovery code.</p>
+      </div>
+      {error && <div role="alert" className="alert alert-error">{error}</div>}
+      <div className="field">
+        <label htmlFor="factor">Verification code</label>
+        <input autoFocus id="factor" autoComplete="one-time-code" autoCapitalize="none" value={factor}
+          onChange={e => setFactor(e.target.value)} maxLength={16} required />
+      </div>
+      <button className="btn btn-primary btn-block" disabled={loading || !/^(\d{6}|[a-f0-9]{16})$/i.test(factor)}>Verify</button>
+      <button type="button" className="btn" disabled={loading}
+        onClick={() => { setChallenge(false); setFactor(''); setError(''); setPassword(''); }}>Back to sign in</button>
+    </form>
+  );
 
   return (
     <form className="login-card" onSubmit={submit}>

@@ -20,7 +20,7 @@ export class NotificationsController {
 
   @Sse('stream')
   stream(@CurrentUser() user: AuthUser, @Query('taskId') taskId?: string) {
-    return this.notifications.stream(user.id, user.expiresAt, taskId);
+    return this.notifications.stream(user.id, user.expiresAt, taskId, user.sessionId);
   }
 
   @Get()

@@ -1,3 +1,6 @@
+import { SecurityService } from '../security/security.service';
+import { FactorsService } from '../security/factors.service';
+import { SecurityController } from '../security/security.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PasswordResetService } from './password-reset.service';
 import { Module } from '@nestjs/common';
@@ -24,7 +27,8 @@ import { JwtStrategy } from './jwt.strategy';
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordResetService],
+  controllers: [AuthController, SecurityController],
+  exports: [SecurityService],
+  providers: [SecurityService, FactorsService, AuthService, JwtStrategy, PasswordResetService],
 })
 export class AuthModule {}

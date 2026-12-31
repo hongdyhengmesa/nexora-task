@@ -159,6 +159,7 @@ export class UsersService {
         : { disconnect: true };
     }
     if (dto.password || (email && email !== target.email) || dto.isActive === false) {
+      data.sessionVersion = { increment: 1 };
       data.resetCodeHash = null;
       data.resetExpiresAt = null;
       data.resetRequestedAt = null;
@@ -191,7 +192,7 @@ export class UsersService {
     if (target.role === Role.ADMIN) throw new ForbiddenException('Cannot deactivate another administrator');
     return this.prisma.user.update({
       where: { id },
-      data: { isActive: false, resetCodeHash: null, resetExpiresAt: null, resetRequestedAt: null, resetAttempts: 0 },
+      data: { isActive: false, sessionVersion: { increment: 1 }, resetCodeHash: null, resetExpiresAt: null, resetRequestedAt: null, resetAttempts: 0 },
       select: USER_WITH_DEPT,
     });
   }

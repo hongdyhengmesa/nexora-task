@@ -2,10 +2,12 @@
 
 Use a server with Docker Engine, Docker Compose v2 or later and OpenSSL. These instructions start a fresh workspace. The local development database and uploaded files stay on your computer. Never copy a development database with demo passwords to a public server.
 
+Review the [security checklist](10-security.md) before upgrading an existing installation.
+
 ## Prepare the server
 
 1. Point a DNS A record such as tasks.yourdomain.com at the server. Only add an AAAA record if IPv6 reaches it too. Allow inbound TCP 80 and 443 for [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https). Leave database and API ports private. Check that your provider permits outbound SMTP on port 587 or 465.
-2. Extract the release archive into a dedicated directory and run `./deploy.sh` there. On first use it creates a private `.env.production` with three random secrets. Keep an encrypted backup. Preserve these values on future releases.
+2. Extract the release archive into a dedicated directory and run `./deploy.sh` there. On first use it creates a private `.env.production` with four random secrets. Keep an encrypted backup. Preserve these values on future releases.
 3. Edit `.env.production` on the server. Set DOMAIN to the bare hostname with no https prefix or path. Set ADMIN_EMAIL to a mailbox you control. Check the spelling before starting. Set SMTP_USER to the sending account and MAIL_FROM to the authorized sender address. For Gmail use the same address in both fields. Set SMTP_PASS to a [Google app password](https://support.google.com/accounts/answer/185833?hl=en) with 2-Step Verification enabled. If the account does not offer app passwords, use a transactional SMTP provider with a verified sender. Use single quotes around values containing dollar signs or spaces.
 4. Keep SMTP_PORT=587 with SMTP_SECURE=false for STARTTLS. Nexora requires a TLS upgrade. For implicit TLS use SMTP_PORT=465 and SMTP_SECURE=true. Never place credentials in frontend files or share the production env file.
 5. Run `./deploy.sh` again. It builds the images, checks SMTP login without sending a message, applies migrations, starts the API and serves the web app. The hostname supplies both the public invitation URL and the allowed browser origin. Only the web container publishes ports. The production stack has its own volumes and skips the demo seed.

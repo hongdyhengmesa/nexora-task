@@ -79,8 +79,8 @@ test('only one concurrent reset succeeds and earlier sessions fail validation', 
   assert(await bcrypt.compare(newPassword, account.passwordHash));
   assert.deepEqual(notices, [email]);
   await assert.rejects(service.reset(input), { status: 400 });
-  const context = { prisma: { user: { findUnique: async () => account } } };
-  await assert.rejects(JwtStrategy.prototype.validate.call(context, { sessionVersion: 0 }), { status: 401 });
+  const context = { prisma: { user: { findUnique: async () => ({ ...account, sessions: [{ id: "s" }] }) } } };
+  await assert.rejects(JwtStrategy.prototype.validate.call(context, { sub: "u", sid: "s", sessionVersion: 0 }), { status: 401 });
 });
 
 test('unconfigured email fails without issuing a code', async () => {

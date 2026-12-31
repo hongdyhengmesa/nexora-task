@@ -7,9 +7,11 @@ if [ ! -f .env.production ]; then
   set -C
   db=$(openssl rand -hex 32)
   jwt=$(openssl rand -hex 32)
+  mfa=$(openssl rand -hex 32)
   reset=$(openssl rand -hex 32)
   sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$db/" \
       -e "s/^JWT_SECRET=.*/JWT_SECRET=$jwt/" \
+      -e "s/^MFA_ENCRYPTION_KEY=.*/MFA_ENCRYPTION_KEY=$mfa/" \
       -e "s/^RESET_CODE_SECRET=.*/RESET_CODE_SECRET=$reset/" \
       .env.production.example > .env.production
   echo "Created .env.production. Fill in DOMAIN, ADMIN_EMAIL, SMTP_USER, SMTP_PASS and MAIL_FROM, then run ./deploy.sh again."

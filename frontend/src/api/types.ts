@@ -10,6 +10,7 @@ export type TaskStatus =
 export type AssignmentType = 'USER' | 'DEPARTMENT';
 
 export interface User {
+  twoFactor?: boolean;
   id: string;
   email: string;
   fullName: string;

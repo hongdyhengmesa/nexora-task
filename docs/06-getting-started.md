@@ -3,6 +3,8 @@
 This guide takes a clean machine to a running Nexora API and web UI, then
 verifies it with a few requests.
 
+Before admin sign-in, generate a [local authenticator key](10-security.md).
+
 ## Prerequisites
 
 | Tool | Version | Check |

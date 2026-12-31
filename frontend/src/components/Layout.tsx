@@ -5,6 +5,7 @@ import { ProjectsApi } from '../api';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useMatch, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ShieldCheck,
   LayoutDashboard,
   MessagesSquare,
   ClipboardCheck,
@@ -49,6 +50,7 @@ function navigation(role: string) {
     ] : [
       { to: '/reviews', label: 'Pending reviews', icon: ClipboardCheck },
       { to: '/team', label: role === 'ADMIN' ? 'Team management' : 'My team', icon: Users },
+      ...(role === 'ADMIN' ? [{ to: '/security', label: 'Security center', icon: ShieldCheck }] : []),
       { to: '/categories', label: 'Categories', icon: Tags },
     ]),
   ];
@@ -163,8 +165,8 @@ export default function Layout() {
     return () => desktop.removeEventListener('change', closeDrawer);
   }, []);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login', { replace: true });
   };
 

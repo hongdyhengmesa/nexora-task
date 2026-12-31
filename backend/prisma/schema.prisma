@@ -147,6 +147,9 @@ model WorkspaceBackground {
 }
 
 model User {
+  sessions LoginSession[]
+  authenticator Authenticator?
+  securityEvents SecurityEvent[]
   memberships ProjectMember[]
   projectRequests Invitation[] @relation("ProjectRecipient")
   background          WorkspaceBackground?
@@ -455,4 +458,67 @@ model Notification {
   @@index([userId, readAt])
   @@index([createdAt])
   @@map("notifications")
+}
+
+model LoginSession {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version    Int
+  ip         String
+  device     String
+  deviceKey  String
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId, deviceKey])
+  @@index([expiresAt])
+  @@map("login_sessions")
+}
+
+model Authenticator {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pendingSession String?
+  replacement String?
+  encrypted String
+  createdAt DateTime @default(now())
+  enabled   Boolean  @default(false)
+  lastStep  Int      @default(0)
+  recovery  String[] @default([])
+
+  @@map("authenticators")
+}
+
+model SecurityEvent {
+  id        String @id @default(uuid())
+  createdAt DateTime @default(now())
+  userId    String?
+  user      User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  risk      String
+  ip        String
+  device    String
+  target    String?
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@map("security_events")
+}
+
+model IpBlock {
+  ip        String @id
+  expiresAt DateTime
+  reason    String
+  @@index([expiresAt])
+  @@map("ip_blocks")
+}
+
+model SecurityCounter {
+  key       String @id
+  hits      Int
+  expiresAt DateTime
+  @@index([expiresAt])
+  @@map("security_counters")
 }

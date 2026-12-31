@@ -36,6 +36,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://taskflow:taskflow@db:5432/taskflow?schema=public
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       JWT_SECRET: dev-secret-change-me-please-9f2c7a1b4e8d
       SEED_DEMO: "true"
       JWT_EXPIRES_IN: 1d

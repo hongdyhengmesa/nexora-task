@@ -8,13 +8,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AuthApi, TOKEN_KEY } from '../api';
+import { api, AuthApi, TOKEN_KEY } from '../api';
 import type { User } from '../api/types';
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, factor?: string) => Promise<boolean>;
   register: (input: {
     fullName: string;
     email: string;
@@ -25,7 +25,7 @@ interface AuthContextValue {
     fullName: string,
     password: string,
   ) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -62,10 +62,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await AuthApi.login(email, password);
+  const login = useCallback(async (email: string, password: string, factor?: string) => {
+    const res = await AuthApi.login(email, password, factor);
+    if ("requiresFactor" in res) return false;
     localStorage.setItem(TOKEN_KEY, res.accessToken);
     setUser(res.user);
+    return true;
   }, []);
 
   const register = useCallback(
@@ -90,7 +92,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    if (localStorage.getItem(TOKEN_KEY)) {
+      try { await api.post('/security/logout', {}, { timeout: 5000 }); }
+      catch { /* Always clear local credentials, even when offline. */ }
+    }
     localStorage.removeItem(TOKEN_KEY);
     queryClient.clear();
     setUser(null);

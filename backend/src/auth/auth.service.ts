@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { Client, SecurityService } from '../security/security.service';
+import { FactorsService } from '../security/factors.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   BadRequestException,
@@ -16,30 +19,48 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
 const SALT_ROUNDS = 10;
+const DUMMY_HASH = bcrypt.hashSync(randomUUID(), SALT_ROUNDS);
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly security: SecurityService,
+    private readonly factors: FactorsService,
     private readonly notifications: NotificationsService,
   ) {}
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, c: Client) {
+    const email = dto.email.toLowerCase();
+    const attempt = await this.security.reserveLogin(c, email);
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase() },
+      where: { email }, include: { authenticator: { select: { enabled: true } } },
     });
-    if (!user || !user.isActive) {
+    const ok = await bcrypt.compare(dto.password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user?.isActive || !ok) {
+      await this.security.failure(c, attempt.threshold, user?.id);
       throw new UnauthorizedException('Invalid email or password');
     }
-    const ok = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!ok) {
-      throw new UnauthorizedException('Invalid email or password');
+    if (user.authenticator?.enabled) {
+      if (!dto.factor) {
+        await attempt.release();
+        return { requiresFactor: true };
+      }
+      if (!await this.factors.check(user.id, dto.factor)) {
+        await this.security.failure(c, attempt.threshold, user.id, true);
+        throw new UnauthorizedException('Invalid or already used code. Try the next code or a recovery code.');
+      }
+      if (dto.factor.length === 16) {
+        await this.security.event(c, 'Recovery code used', 'high', user.id);
+        void this.security.alert(email, 'Recovery code used', c);
+      }
     }
-    return this.buildAuthResponse(user.id, user.email, user.role, user.sessionVersion);
+    await attempt.release();
+    return this.buildAuthResponse(user.id, user.email, user.role, user.sessionVersion, c);
   }
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, c: Client) {
     const email = dto.email.toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
@@ -58,7 +79,7 @@ export class AuthService {
           departmentId: null,
         },
       });
-      return this.buildAuthResponse(user.id, user.email, user.role, user.sessionVersion);
+      return this.buildAuthResponse(user.id, user.email, user.role, user.sessionVersion, c, true);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -70,7 +91,7 @@ export class AuthService {
     }
   }
 
-  async acceptInvite(dto: AcceptInvitationDto) {
+  async acceptInvite(dto: AcceptInvitationDto, c: Client) {
     const invite = await this.prisma.invitation.findUnique({
       where: { tokenHash: hashInviteToken(dto.token) },
     });
@@ -120,7 +141,7 @@ export class AuthService {
         return created;
       });
       if (invite.projectId) this.notifications.refreshProjects([invite.invitedById]);
-      return this.buildAuthResponse(user.id, user.email, user.role, user.sessionVersion);
+      return this.buildAuthResponse(user.id, user.email, user.role, user.sessionVersion, c, true);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -133,7 +154,7 @@ export class AuthService {
   }
 
   async me(userId: string) {
-    return this.prisma.user.findUniqueOrThrow({
+    const { authenticator, ...user } = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         ...SAFE_USER_SELECT,
@@ -141,19 +162,24 @@ export class AuthService {
         accent: true,
         mutedEvents: true,
         signIns: true,
+        authenticator: { select: { enabled: true } },
         department: { select: { id: true, name: true, code: true } },
         managedDepartments: { select: { id: true, name: true, code: true } },
       },
     });
+    return { ...user, twoFactor: !!authenticator?.enabled };
   }
 
-  private async buildAuthResponse(userId: string, email: string, role: string, sessionVersion: number) {
+  private async buildAuthResponse(userId: string, email: string, role: string, sessionVersion: number, c: Client, signup = false) {
+    const sid = randomUUID();
     const accessToken = await this.jwt.signAsync({
-      sub: userId,
+      sub: userId, sid,
       sessionVersion,
       email,
       role,
     });
+    const { exp } = this.jwt.decode<{ exp: number }>(accessToken);
+    await this.security.recordSession(c, userId, email, sessionVersion, sid, new Date(exp * 1000), signup);
     // Keep only the five most recent successful authentications, newest first.
     await this.prisma.$executeRaw`
       UPDATE "users"

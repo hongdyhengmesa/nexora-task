@@ -1,5 +1,7 @@
 # Nexora — Task Assignment Module
 
+[Admin security setup and review checklist](docs/10-security.md)
+
 [Free hosting with Render, Neon and Brevo](docs/09-free-hosting.md)
 
 [Production hosting and email setup](docs/08-hosting.md)

@@ -32,10 +32,15 @@ export const API_BASE = /^https?:\/\/[^/]+$/i.test(configuredBase)
   ? configuredBase + '/api'
   : configuredBase || '/api';
 
-const api = axios.create({ baseURL: API_BASE });
+export const api = axios.create({ baseURL: API_BASE });
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY);
+  if (['/auth/login', '/auth/register', '/auth/accept-invite'].includes(config.url || '') && crypto.randomUUID) {
+    const device = localStorage.getItem('nexora.device') || crypto.randomUUID();
+    localStorage.setItem('nexora.device', device);
+    config.headers['X-Nexora-Device'] = device;
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -68,8 +73,8 @@ export const AuthApi = {
     api.post<{ resetToken: string }>('/auth/verify-reset-code', { email, code }).then(r => r.data),
   resetPassword: (email: string, resetToken: string, newPassword: string) =>
     api.post('/auth/reset-password', { email, resetToken, newPassword }),
-  login: (email: string, password: string) =>
-    api.post<AuthResponse>('/auth/login', { email, password }).then((r) => r.data),
+  login: (email: string, password: string, factor?: string) =>
+    api.post<AuthResponse | { requiresFactor: true }>('/auth/login', { email, password, factor }).then((r) => r.data),
   register: (input: {
     fullName: string;
     email: string;

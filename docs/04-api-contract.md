@@ -82,6 +82,8 @@ Validation errors return an array of messages:
 
 ### `POST /auth/login` — public
 
+With two-factor authentication enabled, a correct password returns HTTP 200 with `{"requiresFactor":true}` and no session. Repeat the request with `factor` containing a fresh six-digit code or one unused recovery code. Admins without an authenticator can only access enrollment, their own identity and logout until setup is complete. See the [security endpoints](10-security.md).
+
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \

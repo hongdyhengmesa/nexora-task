@@ -1,0 +1,19 @@
+.security-setup { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+.security-setup form { width: min(100%, 460px); }
+.security-setup svg { max-width: 100%; justify-self: center; }
+.security-setup h1 { font-size: 1.45rem; }
+.security-panel, .security-page { display: grid; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+.security-panel { padding: clamp(14px, 3vw, 24px); }
+.security-panel h2 { display: flex; gap: 8px; align-items: center; font-size: 1rem; margin: 0; }
+.security-panel p { margin: 4px 0; color: var(--slate-600); line-height: 1.5; font-size: .88rem; }
+.security-codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; text-align: center; }
+.security-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.security-metrics .card { padding: clamp(10px, 2vw, 20px); font-size: .85rem; display: grid; align-content: space-between; }
+.security-metrics strong { display: block; margin-top: 8px; font-size: 1.6rem; }
+.security-tabs, .security-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.security-row { border-top: 1px solid var(--slate-200); padding-top: 14px; justify-content: space-between; }
+.security-row > div { min-width: 0; }
+.security-page select { padding: 8px; border: 1px solid var(--slate-300); border-radius: 8px; background: var(--white); color: inherit; width: auto; }
+.security-tag { display: inline-block; padding: 3px 8px; border-radius: 8px; background: var(--indigo-soft); color: var(--indigo); font-size: .8rem; text-transform: capitalize; }
+.security-tag.high { background: var(--red-soft); color: var(--red); }
+.security-tag.warning { background: var(--amber-soft); color: var(--slate-800); }

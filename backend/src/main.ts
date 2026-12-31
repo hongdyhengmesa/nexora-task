@@ -10,6 +10,15 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  if (process.env.NEXORA_PRODUCTION === 'true' && !/^[a-f0-9]{64}$/i.test(process.env.MFA_ENCRYPTION_KEY || '')) {
+    throw new Error('Set MFA_ENCRYPTION_KEY to a persistent 32-byte hex key');
+  }
+  if (process.env.RENDER === 'true' && !/^[1-3]$/.test(process.env.TRUST_PROXY_HOPS || '')) {
+    throw new Error('Set TRUST_PROXY_HOPS to the verified proxy count before enabling IP blocks on Render');
+  }
+  const hops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+  if (![0, 1, 2, 3].includes(hops)) throw new Error('Invalid TRUST_PROXY_HOPS');
+  app.set('trust proxy', hops);
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
     new ValidationPipe({
